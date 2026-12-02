@@ -1,0 +1,78 @@
+"""Read-only version acquisition, bound to the executing package's owner."""
+from importlib import metadata
+from pathlib import Path
+import tomllib
+import unicodedata
+
+
+class VersionError(Exception):
+    """The executing package's version could not be established safely."""
+
+
+def _validate_version(value: object) -> str:
+    if (not isinstance(value, str) or not value or len(value.splitlines()) != 1
+            or any(unicodedata.category(char) in {"Cc", "Cs"} for char in value)):
+        raise ValueError("invalid version string")
+    return value
+
+
+def _distribution_version(executing: Path) -> str | None:
+    # Classify by locate first: missing RECORD must never masquerade as source.
+    candidates = []
+    for distribution in metadata.distributions(name="wordfreq"):
+        located = Path(distribution.locate_file("wordfreq/__init__.py")).resolve()
+        if located == executing:
+            candidates.append(distribution)
+    if not candidates:
+        return None
+
+    owners = {}
+    for distribution in candidates:
+        files = distribution.files
+        if not files:
+            raise ValueError("missing ownership list")
+        located_files = [Path(distribution.locate_file(entry)).resolve() for entry in files]
+        if executing not in located_files:
+            raise ValueError("executing package not owned")
+        # PathDistribution exposes its metadata directory as _path; for other
+        # providers derive the same identity from the listed METADATA file.
+        location = getattr(distribution, "_path", None)
+        if location is None:
+            locations = [path.parent for entry, path in zip(files, located_files)
+                         if str(entry).endswith(".dist-info/METADATA")]
+            if len(locations) != 1:
+                raise ValueError("metadata location unavailable")
+            location = locations[0]
+        identity = Path(location).resolve()
+        value = _validate_version(distribution.version)
+        if identity in owners and owners[identity] != value:
+            raise ValueError("conflicting duplicate metadata")
+        owners[identity] = value
+    if len(owners) != 1:
+        raise ValueError("ambiguous distribution ownership")
+    return next(iter(owners.values()))
+
+
+def _source_version(root: Path) -> str:
+    with (root / "pyproject.toml").open("rb") as source:
+        config = tomllib.load(source)
+    project = config["project"]
+    if not isinstance(project, dict) or project.get("name") != "wordfreq":
+        raise ValueError("invalid project identity")
+    if "version" in project.get("dynamic", []):
+        raise ValueError("dynamic version unsupported")
+    return _validate_version(project["version"])
+
+
+def resolve_version() -> str:
+    """Return source spelling or the owning distribution's metadata version.
+
+    No acquisition occurs at import time; failures never fall back to another
+    version source after the ownership classification has been established.
+    """
+    try:
+        executing = Path(__file__).resolve().with_name("__init__.py").resolve()
+        version = _distribution_version(executing)
+        return version if version is not None else _source_version(executing.parent.parent)
+    except Exception as error:
+        raise VersionError("unable to resolve wordfreq version") from error
