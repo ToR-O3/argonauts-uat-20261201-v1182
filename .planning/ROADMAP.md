@@ -48,7 +48,14 @@ Plans:
 **Plans:** 4 plans
 
 Plans:
+**Wave 1**
 - [ ] 05-01-PLAN.md — Wave 1: 実CLI両形式tracer・静的help・README再現例
+
+**Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 05-02-PLAN.md — Wave 2: 行全体・Unicode完全一致・除外後top・純粋段非破壊
+
+**Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 05-03-PLAN.md — Wave 3: raw取得・通常性/競合・役割別失敗と取得順
+
+**Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 05-04-PLAN.md — Wave 4: 引数/help/特殊名/旧互換・案内現物と全体回帰

@@ -31,6 +31,14 @@ compiled API detectorはROADMAP Phase5節＋全PLAN本文を実入力としてde
 - 検証上の制約: 初回のPython `-c` による読取/構文検査は承認ガードに拒否され実行されなかった。代替のstdin→bash -nで必要な構文検査を実施。補助verification-before-completion skillの読込もplan-phase境界で拒否されたため、公式planner参照と指定CLIのread-only検査だけを使用した。ガード設定は変更していない。
 - 今回の変更対象は同phaseの05-RESEARCH.md、05-01/02/03/04-PLAN.md、05-PLAN-CHECK.mdのみ。既存の他変更はcommit対象外。実装・試験・README・状態・承認・公開・boardの変更なし。
 
+## Independent checker — final
+
+- 初回独立checker: P05-B01 blocker 1 / P05-W01 warning 1。上記iteration 1の修正後、fresh独立checkerが `## VERIFICATION PASSED` を返した。最終 blocker 0 / warning 0 / info 0、4 plans / 8 tasks。
+- 再checkerは全automated本文をbash -nで再確認しexit0。これは構文だけで、将来node収集・機能合格ではない。要求・D-01〜D-16・全確定scenarioの具体task対応も照合した。
+- 親orchestratorも05-planning-checks.cjsを実行しexit0。path probeは12件not_applicable/severity none、failure-directionsは12件ok。未認識のPython形式をパス解決成功とはしない。
+- post-planning gap-analysisはREQ-03/04/05を3/3 covered、block=falseと返した。ただしCONTEXT decisionsは`extracted 0 of N — possible format mismatch`。context coverage configはfalseで公式決定gateはskipped。決定網羅の根拠はこのparserでなく、05-SOURCE-AUDIT.mdと独立checkerのD-01〜D-16個別照合である。
+- 公式state.planned-phaseで計画を記録した後、残存した旧Plan 7/7とREADY TO EXECUTE表記をPhase05計画のみ・0/4実行・実装未承認に補正した。Phase04 blockers/UATは保持。ROADMAPの4 wavesを公式annotate-dependenciesで記録。
+
 ## Remaining / approval
 - Phase04 human_needed / four human flags unresolvedを維持。
 - Phase05 fallback edge3件はunresolved/unclassified、prohibition2件はdescriptor-less flagged-unverified。

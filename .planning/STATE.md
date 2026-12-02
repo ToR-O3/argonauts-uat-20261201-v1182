@@ -1,15 +1,15 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 04
-current_phase_name: r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定
-status: All 7 plans executed; WR-01 closed; verification human_needed; four human flags unresolved
+current_phase: 05
+current_phase_name: wordfreq --exclude FILE
+status: Phase 05 planned; 4 plans verified; execution not started; Phase 04 human_needed and four human flags unresolved
 stopped_at: Phase 04 verification human_needed; WR-01 closed; four pending human judgments saved to UAT; no advancement
-last_updated: "2026-12-02T08:36:37.451Z"
-state_head: be9cdd9fdbdbbd490fdf7c61441913f54321ca3b
+last_updated: "2026-12-02T13:31:45.920Z"
+state_head: 134734ac720a8f310592916c89c0ab88a86bced8
 progress:
-  total_phases: 1
+  total_phases: 2
   completed_phases: 0
-  total_plans: 7
+  total_plans: 11
   completed_plans: 7
   percent: 0
 ---
@@ -22,9 +22,11 @@ See: .planning/PROJECT.md
 
 ## Current Position
 
-Phase: 04 (r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定) — EXECUTING
-Plan: 7 of 7
-Status: All 7 plans executed; WR-01 closed; verification human_needed; four human flags unresolved
+Phase: 05 (wordfreq --exclude FILE) — PLANNED; execution not authorized by planning
+Plan: 0 of 4 executed (Phase 05); Phase 04 historical 7 of 7 executed
+Status: Phase 05 planning verified; Phase 04 verification human_needed; four human flags unresolved
+
+Planning completion does not clear the Phase 04 dependency gate. No implementation, next workflow, publication, or phase completion was run.
 
 Progress: [░░░░░░░░░░] 0%
 
