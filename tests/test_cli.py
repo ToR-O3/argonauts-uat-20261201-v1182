@@ -26,6 +26,22 @@ def run_cli_bytes(*args, cwd=ROOT, env=None):
     )
 
 
+@pytest.mark.parametrize("output_format,expected", [
+    ("text", b"2\tb\n1\tc\n"),
+    ("json", b'[{"word": "b", "count": 2}, {"word": "c", "count": 1}]\n'),
+])
+def test_exclude_tracer_outputs(tmp_path, output_format, expected):
+    path = tmp_path / "input.txt"
+    exclusion = tmp_path / "exclude.txt"
+    path.write_bytes(b"a a b b c")
+    exclusion.write_bytes(b"a\n")
+    result = run_cli_bytes(path, "--exclude", exclusion, "--top", "2",
+                           "--format", output_format)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == b"a a b b c"
+    assert exclusion.read_bytes() == b"a\n"
+
+
 def test_version_source_tracer():
     result = run_cli_bytes("--version")
     assert result.stdout == b"wordfreq 0.1.0\n"
