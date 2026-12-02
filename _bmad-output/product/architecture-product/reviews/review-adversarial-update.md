@@ -2,97 +2,121 @@
 
 ## 判定
 
-**PASS（非阻害の低重要度指摘あり）。** 対象spineのAD-1〜AD-5に、明示参照されたfeature AD-101〜AD-104と承認済みAD-102追補を合わせて適用した場合、全規則を守った二つの下位単位が接続不能になる具体的反例は見つからなかった。重大・高・中の設計穴は報告しない。低重要度の参照保守事項を末尾に記す。
+**PASS（この設定レンズの範囲）。全ADに適合したまま接続時に衝突する二つの下位unitの反例は確認できなかった。** 型・意味の所有・状態変更・取得順序・版／help／引数エラーの優先を攻撃したが、下記の候補はいずれも明文規則違反となり、適合する反例としては成立しない。設計穴としての追加指摘はない。
 
-これは設定レンズ2の意味的レビューの判定であり、Reviewer Gate全体の判定、実装の新規実行合格、人の受入完了ではない。
+これはReviewer Gateの設定adversarialレンズ単体の判定であり、Gate全体の合格、機能試験合格、verificationのfreshness、人間受容を意味しない。Phase04の4件とPhase05の7件の`human_needed`は未受容のまま維持する。
 
-## 範囲・根拠
+## 実行契約と範囲
 
-対象全文：`_bmad-output/product/architecture-product/architecture-product.md`（1〜134行）。公式 `bmad-architecture` の `references/reviewer-gate.md` と設定レンズ2「全ADに適合する二つの下位単位の不互換反例」を使用した。
+- 対象：`_bmad-output/product/architecture-product/architecture-product.md`（全文、AD-1〜AD-6）。
+- 公式入口：`bmad-architecture`と`references/reviewer-gate.md`をロードし、`resolve_customization.py --key workflow`で現地設定を解決した。採用した設定レンズは`finalize_reviewers`の「全ADを逐語的に守った二つの下位unitの不互換反例を構成する」項目。他の設定レンズやrubric walkerの代行はしていない。
+- 先に一般`bmad-review`もロードしたが、本成果物は上記の委譲された公式Reviewer Gateレンズに従う。一般adversarialの件数目標のために、棄却した攻撃を欠陥として水増ししない。
+- 独立レビューとして報告のみを行い、対象spine、下位spine、memlog、コード、試験、受容状態は変更しない。
+- 実際に実行した公式`lint_spine.py --workspace _bmad-output/product/architecture-product`は`ok: true`、`total_findings: 0`。これは構造検査であり、以下の意味的判定とは別の証拠である。
 
-全文を読んだ主要参照：
+### 読み取った接続根拠
 
-- 製品PRD：`_bmad-output/product/prd/prd-product.md`。
-- feature PRD：`_bmad-output/initiative-r-99801ac1/prd/prd-r-99801ac1.md`。
-- feature spine：`_bmad-output/initiative-r-99801ac1/architecture-r-99801ac1/architecture-r-99801ac1.md`。特にAD-101（45行）、AD-102（51行）、AD-103（57行）、AD-104（63行）。
-- 承認済み限定追補：`.planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-AD-102-ADDENDUM.md`。優先範囲は5行、分類の実行契約は25〜30行。
-- 同フォルダ `04-VERIFICATION.md`。現在の判定と人間判断の残存を確認。
-- 現行仕様 `openspec/specs/cli-version/spec.md` および履歴 `openspec/changes/archive/2026-12-02-r-99801ac1/specs/cli-version/spec.md`。
-- `wordfreq/__main__.py`、`versioning.py`、`sources.py`、`tokenizer.py`、`aggregator.py`、`formatters.py`、`pyproject.toml`、`tests/test_cli.py`、`tests/test_tokenizer.py`、`tests/test_aggregator.py`。
-- 対象フォルダの `.memlog.md` と既存 `review-lint.json`。
+- 除外feature：`_bmad-output/initiative-r-f410a419/architecture-r-f410a419/architecture-r-f410a419.md`全文。AD-101〜AD-106を参照。
+- 版feature：`_bmad-output/initiative-r-99801ac1/architecture-r-99801ac1/architecture-r-99801ac1.md`全文。AD-101〜AD-104を参照。
+- 親AD-5が取り込む`.planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-AD-102-ADDENDUM.md`全文。元の分類規則に優先する範囲を確認。
+- 除外の現行正本：`openspec/specs/word-exclusion/spec.md`全文。下位の旧changeパスではなく、親AD-6が指定する現行仕様を使用。
+- 実コード：`wordfreq/__main__.py`、`sources.py`、`tokenizer.py`、`aggregator.py`、`formatters.py`、`versioning.py`全文。
+- Phase04/05の`VERIFICATION.md`は該当箇所を検索し、両方の`status: human_needed`と未受容事項の分離を照合。既存報告の試験数を今回の実測として流用していない。
 
-コードとテストは契約解釈の照合材料であり、テストを読んだことを実行合格とは扱わない。既存lint記録は `ok: true` / findingsなしであるが、本レンズが再実行した結果ではない。
+## 反例候補と適合性の検査
 
-## 反例の探索と棄却理由
+以下のA/Bは独立して作る下位unitまたはそれらの接続担当を表す。現物コードが同じ方式であることだけで反例を棄却せず、必ず拘束するADを挙げる。
 
-### 1. 共有データの形と意味
+### 1. 型：除外語の遅延Iteratorと不変集合の衝突
 
-**試みた対：** 集計担当Aが `(count, word)` や辞書を返し、整形担当Bが `(word, count)` のリストを消費する。別案として、tokenizerが生の大文字語を返し、集計側が独自に正規化する。
+- **構成：** A（tokenizer）が名前の`iter_`から除外語をIteratorで返す。B（CLI／aggregator）が集合への所属検査を繰り返し、途中から除外が効かなくなる。
+- **棄却：** 親AD-2表L68〜70と除外AD-103 L69が、除外入口の戻り値を`frozenset[str]`と明記する。入力語の`Iterable[str]`とは別境界である。受取側の`AbstractSet[str]`はIteratorを許す契約ではない。
+- **現物照合：** tokenizer L25〜29はfrozensetを返し、CLI L115〜127が別引数として接続する。
 
-**結果：不成立。** 製品AD-2（59〜69行）が `str → Iterable[str] → Counter[str] → list[tuple[str, int]] → str` を固定し、tupleの位置も明記する。正規化はtokenizer、件数と順序はaggregator、直列化はformattersの単一所有である。形の変更や下流の再正規化は明文違反になる。一度消費するIterableという契約もあり、CLIが同じIteratorを二度走査して結果を失う案は適合実装とは言えない。
+### 2. 型：語と件数の位置／既存1引数計数の衝突
 
-**試みた対：** 上位選択担当が同数時の別順序を選び、formatterが辞書順に再ソートして帳尻を合わせる。
+- **構成：** Aが`(count, word)`を返し、Bが`(word, count)`を消費する。別案ではAが除外引数を必須にし、除外なしの既存利用Bが呼べなくなる。
+- **棄却：** 親AD-2 L71〜73が`Counter[str]`と`list[tuple[str, int]]`およびtuple順を固定する。親AD-6 L99と除外AD-104 L75は空集合既定と既存1引数呼出しを維持する。
+- **現物照合：** aggregator L7〜16、formatters L5〜13の型・引数順と一致する。
 
-**結果：不成立。** 下流の再ソートはAD-2違反。表中の現状値を受入条件そのものとはしない注記はあるが、異なる前提が出た場合は個別実装せずSofiaが横断要求を整合し契約更新する規則（69行）がある。現状列を無視して各epicが勝手に別仕様を完成できる余地とは読めない。未具体化の受入条件を本レンズが新規決定する必要はない。
+### 3. 意味の所有：入力語と除外項目の正規化の分裂
 
-### 2. 所有の競合と状態変更
+- **構成：** A（入力tokenizer）はcasefold、B（除外側）はlowerやNFCを使い、`Straße`／`STRASSE`やNFC／NFDで不一致になる。別案ではBが`don't`を入力用tokenizerへ渡し、`don`と`t`を除外する。
+- **棄却：** 親AD-6 L99が同じcasefold処理の共有と除外行の再トークン化禁止を規定する。除外AD-103 L69と現行spec L40〜57はcasefoldだけ、NFC/NFDなし、行全体という意味を固定する。aggregatorでの再正規化も除外AD-104が禁止する。
+- **現物照合：** tokenizerの両入口はL14〜15の`_normalize`を共有する。
 
-**試みた対：** formatterが集計結果を破壊的にソートし、別formatterが同じリストの元順序を期待する。集計担当が入力Counterを切り詰めて再利用側を壊す。各能力が独自版取得器を持つ。
+### 4. 所有：BOM・改行を取得側と解釈側の両方が加工する
 
-**結果：不成立。** AD-2は呼出し元のCounter・リストを変更しない。AD-1は合成をCLIだけに置き、各段の相互importとI/Oを禁じる。AD-5とfeature AD-102は版取得を `wordfreq.versioning.resolve_version() -> str` / `VersionError` に単一化し、CLI版分岐以外からの利用、永続キャッシュ、入力ファイルへの接触を禁じる。ローカル変換結果以外に共有DBや常駐サービスを新設する案もStructural Seedに反する。
+- **構成：** A（sources）が汎用改行変換を行い、B（tokenizer）がLF分割を行うため、`apple\rpear`が二つの除外項目になる。別案では両unitがBOMを除き、先頭二つのBOMが双方とも消える。
+- **棄却：** 親AD-2 L68、除外AD-102 L63が厳密UTF-8・先頭BOMを一つだけ除去・改行未変換をsourcesに固定する。除外AD-103 L69はLFだけの分割、途中BOMの非加工を固定する。通常FileSourceまで同じ処理に変える案も親AD-6と除外AD-102に反する。
+- **現物照合：** sources L43〜45は`newline=""`と`.removeprefix("\ufeff")`、tokenizer L27は`split("\n")`。spec L9〜38と整合する。
 
-現物でもaggregatorは新Counter・sorted結果を返し、formatterは結果文字列を返す構成であり、この責務分割と衝突しない。
+### 5. 状態変更：集合・Counter・整形用リストの破壊
 
-### 3. 版指定の分類と通常経路
+- **構成：** A（aggregator）が計数しながら共有除外集合を消費・削除する。Bが同じ集合で次の呼出しを行うと結果が変わる。別案ではtopがCounterを切り詰め、formatterが渡されたリストをin-place sortする。
+- **棄却：** 親AD-2 L63、親AD-6 L99、除外AD-104 L75が集合・Counter・リストの非破壊とプロセス共有キャッシュの禁止を規定する。呼出し結果の共有状態への保存も許されない。
+- **現物照合：** 計数は新Counter、topは`sorted`による新リスト、formatterは新文字列を返す。
 
-**試みた対：** CLI担当Aがargparseのversion actionでhelpとの先着順を採り、担当Bが先行走査で版優先を期待する。`--version=xyz` や `--ver` を版表示扱いする担当と、拒否する担当を組み合わせる。
+### 6. 順序：topの後で除外し、出力形式別に不足を補う
 
-**結果：不成立。** 製品AD-3/AD-5の参照先feature AD-101が、最初の単独 `--` より前の完全一致トークンだけを通常解析前に選ぶと固定する。他引数の検証を先行させず、重複も一度だけ。版の短縮・値付き・省略は拒否する一方、既存 `--top` / `--format` の一意省略は維持する。action順序へ委ねる案は明文違反。
+- **構成：** Aが`a a a b b c d`を先にtop 2へ絞り、Bが`a`を除外して`b`だけを返す。別形式のBは再計数して`b,c`を返し、形式間で結果が割れる。
+- **棄却：** 親AD-6 L99と除外AD-101/104は計数前の除外、除外後の共通top／formatterを規定する。親AD-2は下流の再集計・再ソートを禁止する。spec L59〜77は`b,c`の順序と全件除外時の両形式を明示する。
+- **現物照合：** CLI L127〜128は除外付きcount→top→選択formatterの一経路。
 
-**試みた対：** help担当が動的な版を埋め込み、通常集計が版メタデータを初期化する。壊れたTOMLにより版を指定しない実行まで失敗させる。
+### 7. 順序：AD-2表の入力行を先に読む
 
-**結果：不成立。** AD-5とfeature AD-101はhelpを静的案内とし、通常集計・helpで版取得しない。feature AD-103も既存集計の出力方式の便乗変更を禁じる。現行CLIも先行分岐後に通常parserを構築しており、通常経路と版経路の合成責任は二重化されていない。
+- **構成：** A（CLI）が表のFileSource行を実行順と読んで入力を先に取得し、B（除外取得側）は除外の失敗が先に報告されると期待する。入力も除外も不存在なら終了1／2が割れる。
+- **棄却：** 現行の親AD-2 L63は表の行順を取得順ではないと明記し、AD-3 L81は引数検証→除外取得・正規化完了→入力取得を明記する。除外AD-105 L81とspec L105〜135も同じ順序である。旧レビューの表現上の曖昧さを現行の穴として再掲しない。
+- **現物照合：** CLI L110〜127はこの順に取得する。
 
-### 4. ソース／wheelと所有者の分類
+### 8. 所有と失敗：同じInputError・同じパスから役割を失う
 
-**試みた対：** resolver担当AがTOMLの有無でソースを判定し、担当Bがlocate一致でwheelと判定する。あるいは、同名の最初の配布を採る／所有一覧が壊れていればソースへfallbackする。
+- **構成：** A（除外source）とB（入力source）は同じInputErrorを返すため、CLIが一つのcatchで常に終了1とする。同じ不存在パスを両役割に指定すると誤診断になる。
+- **棄却：** 親AD-6 L99と除外AD-105 L81は例外クラスではなく取得役割により診断・終了を分ける。除外は役割・指定パス・原因をstderrへ示し2、入力は1、いずれも失敗前の頻度stdoutなし。共通catchで役割を捨てる案は適合しない。
+- **現物照合：** CLI L116〜126は別の取得try/catchを持つ。sourcesは出力・終了を行わない。
 
-**結果：不成立。** feature AD-102は実行中 `wordfreq/__init__.py` の解決済み実パスと各候補のlocateを先に照合する。列挙・照合失敗は候補なしへ変換できず、通常所有候補がある場合はfiles検証を要求する。複数の異なる所有者や所有・版破損はエラーであり、正常TOMLが隣接してもfallbackは許されない。
+### 9. 優先：版表示と除外のFILE不足／helpが競合する
 
-**試みた対：** build後のソース隣接egg-infoを、一方がwheel所有者、他方がソース残留物と解釈する。任意の `.egg-info` をすべて除外する。
+- **構成：** A（除外引数処理）が`--exclude --help --version`をFILE不足2にする。B（版処理）は版表示0を期待する。逆順ならBだけが先に実行されるという順序依存も試みた。
+- **棄却：** 親AD-3/5/6と版AD-101 L45が、最初の単独`--`より前の完全一致`--version`を通常解析・検証より先に選ぶ。除外AD-105のFILE不足とhelpの関係は通常解析経路の中での規則であり、版分岐の上書きではない。`--exclude --help`だけなら2、版トークンを追加すれば他引数を検証せず版分岐となる。
+- **現物照合：** `_has_version` L14〜20が先に走り、CLI L94〜108の後でのみparserを構築する。AD-3の版／除外の参照先も現在はfeature ID付きで区別されている。
 
-**結果：不成立。** 製品AD-5（87行）が承認済みAD-102追補を明示的に取り込み、追補5行が元AD-102のlocate一致分類部分にだけ優先する。追補25〜30行により、locate一致後、実source root直下の解決済み `wordfreq.egg-info` かつ実directoryだけを限定除外する。別root・外向きsymlink・単なる末尾一致は除外できない。`_path` がないproviderは通常候補に残し、所在解決失敗はfail-closed。除外後も真の通常候補があれば所有検証し、失敗からソースへ戻さない。
+### 10. 優先：`--`以降の版風ファイル名／重複除外の前の不正パス
 
-旧AD-102だけを適用する実装は、参照追補を含む「全ADに従う実装」ではない。承認済み例外を未承認の緩和として再指摘する根拠はない。
+- **構成：** Aが`--`以降の`--version`も版要求として扱い、Bは通常のファイル名として扱う。別案ではAが複数除外指定の前の不存在ファイルも検査し、Bは最後だけを有効とする。
+- **棄却：** 版AD-101 L45は最初の単独`--`で走査終了とする。除外AD-105 L81とspec L79〜103は最後のFILEだけ使用し前のパスを検査しない。どちらも異なる選択を許す余地はない。
+- **現物照合：** 版走査は`--`でbreakし、除外はparserが確定した一つの`args.exclude`だけを読む。
 
-### 5. 版表記と終了の所有
+### 11. 所有：版・除外がそれぞれCLI合成を増設する
 
-**試みた対：** ソース担当が `01.02.003` を `1.2.3` へ正規化し、CLI担当が元文字列を期待する。別案として版を頻度JSONへ混ぜる。
+- **構成：** A（除外feature）が葉同士をimportして除外を組み立て、B（版feature）が別の版取得器をhelp初期化時に呼ぶ。あるいは除外featureの依存図にversioningがないため、既存版経路を削除する。
+- **棄却：** 親AD-1は合成をCLIだけ、葉間importなしとし、AD-5は版境界と版分岐だけの呼出しを固定する。AD-6は版の先行選択・取得分離を維持する。除外AD-101の図だけを全製品の依存図と読んでversioningを削除する案は、親AD-5/6に適合せず、二つの適合unitの反例ではない。
+- **現物照合：** CLIのimportと先行分岐は一か所。通常集計と静的helpでresolverを呼ばない。
 
-**結果：不成立。** feature AD-102と追補はソースの未正規化文字列とwheelの配布メタデータ表記を別基準として固定する。製品AD-5は版をAD-2の段間データに混ぜない。resolverの戻り値は非空の単一行であり、注入制御も参照先にある。
+### 12. 状態変更：版の出力失敗処理が通常集計を変える
 
-**試みた対：** resolverがprintして終了し、CLIも出力する。CLIがwrite成功だけで0とし、flushや終了時再flushで異なるコード・診断が出る。Windowsでテキスト改行変換を使う。
+- **構成：** A（版担当）がUTF-8/LFと再flush抑止を全stdoutへ適用し、B（通常集計担当）の既存出力方式を変える。逆案ではresolverが直接printしてCLIも版を出す。
+- **棄却：** 版AD-103 L57は版経路のwrite／flush／終了時再flushをCLIに閉じ、既存集計経路の出力方式の便乗変更を禁止する。親AD-3/5はresolverの標準入出力と終了を禁止する。出力失敗後の部分バイトの巻戻しを要求しない点も版AD-103で共通化される。
+- **現物照合：** `_quiet_failed_stdout`の呼出しは版出力の失敗分岐L102〜107に限られ、通常出力はL129に残る。
 
-**結果：不成立。** 製品AD-3とfeature AD-103は出力・終了をCLIだけに置き、UTF-8バイト列とLF、flush成功後の0、取得失敗のstdout空／診断1行／1、パイプ切断のstderr空／1、その他出力失敗の診断／1を固定する。終了時の再flushも管理対象である。部分出力の巻戻しを不要とする点まで共通なので、失敗後の部分stdoutを異なる仕様として誤認しない。
+### 13. 優先：版所有候補とsource隣接egg-infoの分類
 
-### 6. 検証・承認を別の状態変更にしない
+- **構成：** A（版resolver）がlocate一致のbuild残留egg-infoをwheelと扱い、B（利用側）はソース定義の未正規化表記を期待する。別案では正常TOMLを理由に壊れたwheel所有情報を無視する。
+- **棄却：** 親AD-5 L93が限定追補を明示採用する。追補L25〜30は実source root直下の実directoryのegg-infoだけを除外し、それ以外の所有候補の破損はfail-closed、通常候補なしのときだけsourceへ進むと規定する。一般のegg-info除外や破損からのfallbackは認めない。版は親AD-2の集計データに混ぜないので、除外集合との所有競合もない。
+- **現物照合：** versioning L21〜44、L48〜84、L107〜112はこの分類と取得境界に対応する。
 
-**試みた対：** 試験担当AがPOSIX上のLF再現をnative Windows合格と扱い、担当BがWindows実測を要求する。文書担当が試験記録から自動的に人間flagを受容済みにする。
+### 14. 承認状態：lintやコード整合からhuman_neededを解除する
 
-**結果：不成立。** feature AD-104が実ソース／通常wheelの証拠と内部障害注入を区別し、Windows証拠の種別を明示する。製品AD-4およびOpen Questions（134行）は、機能記録と受入完了を分離し、`04-VERIFICATION.md` の `human_needed` と4件の未受容判断を保持する。記録の26/26・389件を今回の独立試験結果へ転用したり、受入状態を変更したりすることはできない。
+- **構成：** A（設計担当）がlintとコード整合をもって受入完了とし、B（検証担当）が文意・要求分類・禁止事項の明示判断を待つ。
+- **棄却：** 親AD-4 L87とOpen Questions L152〜154は、文書検査／既存試験記録と受入完了を分離し、既存4件と除外7件を別に維持する。今回のレビューがこれらを自動受容することは全AD適合ではない。
+- **確認：** 04/05のVERIFICATIONはいずれも`human_needed`。本レビューはそれらを編集・再判定していない。
 
-## 非阻害指摘
+## 上位所見
 
-### ADV-U-01 — Low：参照先feature spineにarchive前のOpenSpecパスが残る
+1. **新しい接続面は閉じている。** 除外本文`str`、正規化済み`frozenset[str]`、計数入口`AbstractSet[str]`が別境界として明記され、casefold・行解釈・計数・並び・直列化の所有が重複しない。
+2. **横断する順序と優先が明文化されている。** 版の先行選択、通常引数検証、除外取得・正規化、入力取得、計数前除外、共通top・整形という接続が一意。AD-2表を実行順と誤読する候補も現行注記で防がれている。
+3. **受容状態は変更しない。** このレンズに穴が見つからないことと、人の受容・実行保証は別。4件と7件の保留、および親更新後のfreshness再照会の留保は維持する。
 
-- **場所：** feature spine frontmatter sources 15行の `../../../openspec/changes/r-99801ac1/specs/cli-version/spec.md`。
-- **観測：** 当該パスの読取りはFile not found。探索により現行 `openspec/specs/cli-version/spec.md` と履歴 `openspec/changes/archive/2026-12-02-r-99801ac1/specs/cli-version/spec.md` を発見し、両方を全文確認した。
-- **影響：** 下位担当が参照を機械的に辿る場合に中断・探索追加が必要。今回の製品AD-5からfeature AD-101〜AD-104と承認済み追補への直接参照は有効で、本文に必要な接続契約も残っている。このため全AD適合の不互換反例や、製品spine更新を止める設計穴には数えない。
-- **扱い：** **defer**。feature文書の参照保守を許可された工程で現行specと必要な履歴参照を整理する。本レンズは対象外文書を修正しない。新AD追加・人の新規設計判断は不要。
+## 変更・検証の境界
 
-## 完了境界
-
-- このレビューだけを `reviews/review-adversarial-update.md` に保存した。spine、memlog、コード、試験、kanban、承認・受入状態は変更しない。
-- 動作試験・build/install・文書検査コマンドは実行していない。既存検証報告を参照しただけで、再検証合格を主張しない。
-- 補助スキルの直接ファイル読取りは工程scope guardに拒否されたため迂回せず、許可されたbmad-architecture入口とレビュー範囲で完了した。
-- 指摘のために根拠のない新要件・サポート保証・共有基盤を追加しない。今回の判定によって既存の人間判断待ちを解除しない。
+保存したのは本reviewファイルだけ。spine変更なし。公式lintの実行結果は上記のとおりで、機能試験・wheel build/install・公式freshness照会・line全体の検査は実行していない。既存の参照保守事項（下位のarchive前changeパス）は親AD-6とOpen Questionsで現行正本へ案内済みであり、新しい不互換反例として数えない。

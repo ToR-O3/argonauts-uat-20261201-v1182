@@ -1,16 +1,16 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 04
-current_phase_name: r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定
-status: All 7 plans executed; WR-01 closed; verification human_needed; four human flags unresolved
-stopped_at: Phase 04 verification human_needed; WR-01 closed; four pending human judgments saved to UAT; no advancement
-last_updated: "2026-12-02T08:36:37.451Z"
-state_head: be9cdd9fdbdbbd490fdf7c61441913f54321ca3b
+current_phase: 05
+current_phase_name: wordfreq --exclude FILE
+status: executing
+stopped_at: Completed 05-04-PLAN.md; independent phase verification pending; historical human flags retained
+last_updated: "2026-12-02T15:00:25Z"
+state_head: 71efa8b
 progress:
-  total_phases: 1
+  total_phases: 2
   completed_phases: 0
-  total_plans: 7
-  completed_plans: 7
+  total_plans: 11
+  completed_plans: 11
   percent: 0
 ---
 
@@ -22,9 +22,14 @@ See: .planning/PROJECT.md
 
 ## Current Position
 
-Phase: 04 (r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定) — EXECUTING
-Plan: 7 of 7
-Status: All 7 plans executed; WR-01 closed; verification human_needed; four human flags unresolved
+Phase: 05 (wordfreq --exclude FILE) — EXECUTING
+Plan: 4 of 4
+Status: Plan execution finished; independent phase verification pending (not phase acceptance)
+
+05-01 completed (2/2 tasks; 393 tests passed). 05-02 completed (2/2 tasks; 82 additional test-only cases; 475 tests passed). 05-03 completed (2/2 tasks; acquisition/diagnostic test-only coverage; 543 tests passed, no skips). 05-04 completed (2/2 tasks; 60 additional test-only cases; 603 tests passed, no skips). Implementation start is authorized by the explicit human answer citing approval bb311407b680cba47b97bac974a30b73672045ea; this does not accept Phase 04. Independent Phase05 verification/review, publication, and phase completion were not run. README/help meaning checks and Phase05 fallback edge3/prohibition2 remain pending.
+
+Historical stopped-at (retained verbatim): Phase 04 verification human_needed; WR-01 closed; four pending human judgments saved to UAT; no advancement
+Historical resume-file: .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-GAP-EXECUTION.md
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -41,12 +46,16 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04 P05 | 478s | 2 tasks | 2 files |
 | Phase 04 P06 | 437.534158s | 2 tasks | 3 files |
 | Phase 04 P07 | 283.077991s | 2 tasks | 2 files |
+| Phase 05 P01 | 371.810766s | 2 tasks | 6 files |
+| Phase 05 P02 | 281s | 2 tasks | 4 files |
+| Phase 05 P03 | 366.296s | 2 tasks | 2 files |
+| Phase 05 P04 | 335.049s | 2 tasks | 1 files |
 
 ## Session
 
-**Last session:** 2026-12-02T08:36:37.397Z
-**Stopped at:** Phase 04 verification human_needed; WR-01 closed; four pending human judgments saved to UAT; no advancement
-**Resume file:** .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-GAP-EXECUTION.md
+**Last session:** 2026-12-02T15:00:25Z
+**Stopped at:** Completed 05-04-PLAN.md; independent phase verification pending; historical human flags retained
+**Resume file:** None
 
 ## Decisions
 
@@ -57,6 +66,7 @@ Progress: [░░░░░░░░░░] 0%
 - [Phase 04]: 実wheelのZIP METADATAをoracleとし、sourceはbackend実行前に未正規化表示を観測。重複Versionと不正RECORD hashはresolverでfail-closed。
 - [Phase 04]: 04-06完了: 承認済みD-07追補の限定分類でsource build前後01.02.003/wheel1.2.3と133試験合格。旧未実装修正記述は履歴、04-07と独立phase再検証・4人間flagは未完了。
 - [Phase 04]: 04-07完了: 混在破損15種と正常/順序/重複4対照は初回GREENのtest-only。全389件合格。旧未実施記述は履歴、独立phase再検証・4人間flagは未完了。
+- [Phase 05]: 05-02: 82 additional exclusion boundary tests passed on the existing tracer; keep test-only characterization without fabricated RED or production mutation.
 
 ### Blockers
 

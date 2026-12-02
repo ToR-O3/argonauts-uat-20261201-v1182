@@ -4,11 +4,11 @@ type: architecture-spine
 purpose: build-substrate
 altitude: initiative
 paradigm: pipes-and-filters
-scope: 受入試験用wordfreqのFR-1〜FR-6を横断する一貫性契約
+scope: 受入試験用wordfreqのFR-1〜FR-9を横断する一貫性契約
 status: final
 created: '2026-12-01'
-updated: '2026-12-02'
-binds: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-6, RULE-1, RULE-2, RULE-3]
+updated: '2026-12-03'
+binds: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-6, FR-7, FR-8, FR-9, RULE-1, RULE-2, RULE-3]
 sources:
   - ../prd/prd-product.md
   - ../../../README.md
@@ -27,6 +27,10 @@ sources:
   - ../../initiative-r-99801ac1/architecture-r-99801ac1/architecture-r-99801ac1.md
   - ../../../.planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-AD-102-ADDENDUM.md
   - ../../../.planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-VERIFICATION.md
+  - ../../initiative-r-f410a419/prd/prd-r-f410a419.md
+  - ../../initiative-r-f410a419/architecture-r-f410a419/architecture-r-f410a419.md
+  - ../../../openspec/specs/word-exclusion/spec.md
+  - ../../../.planning/phases/05-r-f410a419-wordfreq-exclude-file-file-1-1-file/05-VERIFICATION.md
 ---
 
 # Architecture Spine — wordfreq
@@ -39,7 +43,7 @@ sources:
 
 ### AD-1 — 合成と依存方向 [ADOPTED]
 
-- **Binds:** FR-1〜FR-6の全モジュール。
+- **Binds:** FR-1〜FR-9の全モジュールと案内。
 - **Prevents:** 能力ごとのCLI実装、取得処理に依存する集計、整形からの再集計。
 - **Rule:** 合成は `wordfreq.__main__` のみが所有する。`sources`、`tokenizer`、`aggregator`、`formatters` は相互にimportせず、CLIにも依存しない。取得を除く集計段は渡された値を変換するだけで、ファイルや標準入出力にアクセスしない。版取得はAD-5の独立した読取り境界であり、既存段との相互importを許さない。次図は実行順ではなく許可するプロジェクト内依存を示す。
 
@@ -54,13 +58,15 @@ flowchart TD
 
 ### AD-2 — 段間データと意味の所有 [ADOPTED]
 
-- **Binds:** FR-1〜FR-4のデータ受け渡し。
+- **Binds:** FR-1〜FR-4、FR-7のデータ受け渡し。
 - **Prevents:** 正規化の重複、語と件数の逆転、形式別の再ソート、共有データの破壊。
-- **Rule:** 次表の型と責務を既存段間契約として扱い、正規化はtokenizer、件数と並び順はaggregator、直列化はformattersに属する。各呼出しの結果は呼出し元に返し、プロセス横断の共有状態に保存しない。集計・上位選択・整形は呼出し元のCounterやリストを変更しない。下流は正規化・再集計・再ソートを行わず順序を保持する。CLIが段を次の順に接続する。表のソート・空結果などの値は現状記録であり、後続epicの受入判断を先取りしない。
+- **Rule:** 次表の型と責務を既存段間契約として扱い、正規化はtokenizer、件数と並び順はaggregator、直列化はformattersに属する。各呼出しの結果は呼出し元に返し、プロセス横断の共有状態に保存しない。集計・上位選択・整形は呼出し元のCounterやリストを変更しない。下流は正規化・再集計・再ソートを行わず順序を保持する。CLIが取得済みの値を次表の境界で接続する。表の行順はファイル取得順を示さず、除外指定時の実行順はAD-6の参照契約に従う。表のソート・空結果などの値は現状記録であり、後続epicの受入判断を先取りしない。
 
 | 境界 | 渡す値 | 所有する既存の意味 |
 | --- | --- | --- |
 | FileSource → tokenizer | `str` | sourcesがUTF-8で取得した本文 |
+| ExclusionFileSource → tokenizer.iter_exclusion_words | `str` | sourcesが厳密UTF-8で取得し先頭BOMを1つだけ除いた本文。改行は未変換 |
+| iter_exclusion_words → count_words | `frozenset[str]`（受取型は `AbstractSet[str]`） | tokenizerが行全体を共通casefoldで正規化した集合。CLIが別引数として渡す |
 | tokenizer → count_words | `Iterable[str]`（実装はIterator） | 既定はUnicodeの `\w+` を抽出し、入力順にcasefold。一度消費する |
 | count_words → top_words | `Counter[str]` | 正規化済みの語をキー、出現件数を整数値とする |
 | top_words → formatter | `list[tuple[str, int]]` | `(word, count)`、件数降順・同数時は語の昇順、CLIで検証済みの正のn件以内 |
@@ -70,13 +76,13 @@ flowchart TD
 
 ### AD-3 — 入出力・失敗・終了の単一所有 [ADOPTED]
 
-- **Binds:** FR-1、FR-3〜FR-6と全段の失敗伝達。
+- **Binds:** FR-1、FR-3〜FR-9と全段の失敗伝達。
 - **Prevents:** 下位モジュールの終了処理、JSONへの診断混入、失敗前の部分結果出力。
-- **Rule:** CLIのみが引数検証、stdout/stderrへの書込み、プロセス終了を決める。FileSourceは入力を読み取るだけで、`OSError` / `UnicodeDecodeError` を `InputError` に包んでCLIへ返す。通常集計では引数検証後に入力を読み、全段の結果を整形してからstdoutに書く。既存の扱いは成功0、入力取得エラー1、引数不正2であり、取得・引数の失敗時に頻度結果をstdoutへ出さない。版表示は通常解析・検証・入力取得より先に選択する別経路で、成功0、版取得・出力失敗1。詳細な優先・ストリーム・終了時処理はfeature AD-101/AD-103に従う。下位の取得・変換・整形は文字列や値、例外を返し、printやexitをしない。
+- **Rule:** CLIのみが引数検証、stdout/stderrへの書込み、プロセス終了を決める。FileSourceは入力を読み取るだけで、`OSError` / `UnicodeDecodeError` を `InputError` に包んでCLIへ返す。通常集計では引数検証後、除外指定があれば除外取得・正規化を先に完了し、その後に入力を読み、全段の結果を整形してからstdoutに書く。既存の扱いは成功0、入力取得エラー1、引数不正2であり、取得・引数の失敗時に頻度結果をstdoutへ出さない。版表示は通常解析・検証・入力取得より先に選択する別経路で、成功0、版取得・出力失敗1。版表示の詳細な優先・ストリーム・終了時処理は版feature（r-99801ac1）のAD-101/AD-103、除外の優先・失敗は除外feature（r-f410a419）のAD-105に従う。下位の取得・変換・整形は文字列や値、例外を返し、printやexitをしない。
 
 ### AD-4 — 記録と承認・検証の境界 [ADOPTED]
 
-- **Binds:** RULE-1〜RULE-3、FR-1〜FR-6の後続作業。
+- **Binds:** RULE-1〜RULE-3、FR-1〜FR-9の後続作業。
 - **Prevents:** 現状のコード記録を新規要求や実行済み合格と誤認すること、無承認の互換性保証。
 - **Rule:** 本契約はPRD確定の受入試験用途・実施者・既存能力検証方針の下でのみ用いる。既存コード、テスト、パッケージ定義、公開動作は本工程で変更しない。境界条件は後続要求整理担当Sofiaが対応epicでコードと照合して受入条件化し、その具体化と実試験なしに実装・検証完了と扱わない。既存の細部を変える提案は新たな要求判断として分離する。将来のサポート保証は与えない。
 
@@ -86,6 +92,12 @@ flowchart TD
 - **Prevents:** 各能力による版取得の重複、別配布やcwdからの版混入、頻度結果への版の混入、通常集計やhelpでの不要な版取得。
 - **Rule:** `wordfreq.versioning` の `resolve_version() -> str` と `VersionError` を版取得の唯一の境界とし、CLIの版分岐のみが呼ぶ。resolverは実行対象に結び付いた読取り専用メタデータを返し、標準入出力・終了・永続キャッシュ・集計入力には触れない。版はAD-2の段間データに混ぜず、helpは版取得を要しない静的案内とする。引数・取得・出力・検証の詳細契約は `_bmad-output/initiative-r-99801ac1/architecture-r-99801ac1/architecture-r-99801ac1.md` のAD-101〜AD-104へ委ねる。AD-102の分類には `.planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-AD-102-ADDENDUM.md` の承認済み限定追補を適用する。ソースと通常wheelの表記基準、実source直下のbuild残留egg-infoの限定除外、通常導入破損時のfail-closedを独自に緩和しない。FR-5/FR-6は製品能力番号であり、参照先のFR-101/FR-102を置き換えない。
 
+### AD-6 — 除外を既存パイプラインの値として接続する [ADOPTED]
+
+- **Binds:** FR-7〜FR-9、取得・正規化・集計・CLI・利用案内。
+- **Prevents:** 入力取得と除外取得の混同、正規化の分散、top後の除外、形式別の除外、案内と実動作の乖離。
+- **Rule:** `sources.ExclusionFileSource` が除外本文の独立した読取り入口、`tokenizer.iter_exclusion_words` が除外行解釈の唯一の入口となる。入力語抽出と除外項目はtokenizer内の同じcasefold処理を共有し、除外行を入力用の語抽出へ再投入しない。CLIがAD-2の正規化済み集合を `count_words(tokens, excluded)` へ渡し、aggregatorが完全一致する語を計数前に除く。省略時は空集合、既存1引数計数も維持する。除外後に既存top選択・整形を共通利用し、呼出し元の集合を変更せず、プロセス共有キャッシュを作らない。通常入力のFileSourceは変更しない。取得・行規則・引数・役割別失敗・案内の詳細は除外feature spineのAD-101〜AD-106を参照する。そこで旧changeパスを指す外部仕様の現行正本は `openspec/specs/word-exclusion/spec.md`。除外取得の失敗はCLIが役割・パス・原因をstderrへ示して2、入力取得失敗は1と区別し、失敗前に頻度結果を出さない。静的helpとREADMEは同じ外部契約を案内し、版表示の先行選択・取得分離はAD-3/AD-5のまま維持する。FR-7〜FR-9は製品能力番号であり、下位FR-101〜FR-103を置き換えない。
+
 ## Structural Seed
 
 実行時はローカルの1プロセス内で完結する。取得した本文と集計結果はメモリ内の値であり、既存構成に永続DB、外部API、常駐サーバー、認証基盤はない。新設しない。入力ファイルは読取りのみ、結果と診断は別ストリームに渡す。
@@ -94,6 +106,7 @@ flowchart TD
 flowchart LR
     U[受入試験実施者] -->|引数| CLI[python -m wordfreq]
     FILE[ローカルUTF-8ファイル] -->|読取り| CLI
+    EXCLUDE[任意の除外通常ファイル] -->|読取り専用| CLI
     CLI -->|頻度結果 または版 またはhelp| OUT[stdout]
     META[実行対象の版メタデータ] -->|版分岐のみ読取り| CLI
     CLI -->|診断| ERR[stderr]
@@ -118,6 +131,9 @@ flowchart LR
 | FR-4 text/JSON出力 | formatters、__main__ | AD-1、AD-2、AD-3、AD-4 |
 | FR-5 版の確認 | __main__、versioning | AD-1、AD-3、AD-4、AD-5、feature AD-101〜AD-104とAD-102追補 |
 | FR-6 版確認方法の案内 | __main__.build_parser | AD-1、AD-3、AD-4、AD-5、feature AD-101/AD-104 |
+| FR-7 除外ファイルによる集計 | sources、tokenizer、aggregator、__main__ | AD-1〜AD-4、AD-6、除外feature AD-101〜AD-105 |
+| FR-8 除外指定のヘルプ | __main__.build_parser | AD-3、AD-4、AD-6、除外feature AD-105/AD-106 |
+| FR-9 除外機能の使い方案内 | README.md | AD-4、AD-6、除外feature AD-106 |
 | RULE-1〜RULE-3 根拠・判断・詳細化 | PRD、後続epic、検証記録 | AD-4 |
 
 ## Deferred
@@ -134,3 +150,7 @@ flowchart LR
 feature spineのsourcesにはarchive前のOpenSpec changeパスが残る。現在の公開仕様は `openspec/specs/cli-version/spec.md`、実行当時の保存版は `openspec/changes/archive/2026-12-02-r-99801ac1/specs/cli-version/spec.md` を参照する。feature文書そのものの参照保守は本工程の許可範囲外とし、本書から旧パスに依存しない。
 
 今回の設計更新に新しい依頼者判断、未確認の製品仮定、先行決定との衝突はない。ただし受入完了とは別である。参照した `04-VERIFICATION.md` は26/26項目・389試験合格を記録する一方、最終判定は `human_needed`。要求分類2件、保証範囲とWindows証拠の扱い2件の計4件は未受容のまま維持する。本書は人の明示判断を代行せず、POSIX上のCRLF再現をnative Windows実測と扱わない。本工程では機能試験を再実行していない。
+
+除外feature spineは設計当時の後続実装契約として読む。本更新では現行コードでAD-6の接続を照合したが、人間受容は代替しない。参照した `05-VERIFICATION.md` は独立全609試験合格・13/15項目確認を報告し、最終判定は `human_needed`。`05-UAT.md` の案内文意2件、要求分類3件、禁止事項2件の全7件pendingはPhase04の4件と別に維持する。件数は報告の引用であって本工程の再実行結果ではない。親spine更新で既存verificationのfreshnessが変わり得るため、受入時には公式照会で再確認し、保存報告の合格を現在のfresh判定と読み替えない。
+
+除外仕様の実行当時の保存版は `openspec/changes/archive/2026-12-03-r-f410a419/specs/word-exclusion/spec.md`。下位spineの旧change参照保守とdocs入口の説明更新は本工程の許可外であり、ここからは現行公開仕様を参照する。
