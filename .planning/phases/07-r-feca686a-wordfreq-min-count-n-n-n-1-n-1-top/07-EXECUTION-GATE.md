@@ -50,3 +50,20 @@ Official options (verbatim, original order):
 3. `Review previous`
 
 No recommendation is supplied by the workflow. Await this selection only; it does not ask the user to accept Phase06 and does not reopen the already answered implementation-start precondition. No implementation, feature-test run, SUMMARY, requirements completion, acceptance, phase advancement, push, PR, or merge has occurred on this resume.
+
+## Resume checkpoint — issues_review_gate (07-01 completed)
+
+The saved latest I1 answer now matches `Previous Issues` and its ordered options exactly: `Proceed anyway`. It was applied without accepting Phase06. Approval79338df and the earlier explicit start permission remain valid read-only evidence.
+
+07-01 executed sequentially with project use_worktrees=false/isolation=none and the official small-plan inline path. Task1 genuine RED4/exit1 was accepted by `check tdd-red-evidence` as RED_EVIDENCE_OK; after implementation GREEN4 and tracer rerun4 passed. Task2 first-GREEN characterization36 passed in2.39s, focused548 passed in25.94s, quick8 passed. Commits: c3dc4f4 (RED), 77b4097 (GREEN), 3b93732 (task2), b0bf83f (committed SUMMARY). Official evaluation-scope resolved all4 current-branch commits with unparsedSummaries=[]/unreachable=[]. No production half-state is stranded.
+
+A read-only diff-metric command containing python3 -c was rejected before execution by the single-query approval guard. The safe alternative git diff piped to wc -m plus shell arithmetic succeeded:16261 characters/4065.25 tokens on the plan's estimate scale. No setting was changed. The problem is resolved, but it is honestly documented in SUMMARY Issues Encountered.
+
+Official execute-plan.md step `issues_review_gate` (line496) says verbatim:
+
+> If SUMMARY "Issues Encountered" ≠ "None": yolo → log and continue. Interactive → present issues, wait for acknowledgment.
+
+The official config query returns mode=interactive. There is no saved matching acknowledgment in framework_answers; its two records answer only the start precondition and Previous Issues. Therefore stop here and present the resolved issue for acknowledgment. The workflow supplies no fixed question/menu or recommendation; do not invent options or choose on the user's behalf.
+
+07-02/03 are not executed. Initial readiness named skips were07-02 awaiting07-01 and07-03 awaiting07-01/02; re-query on resume before dispatch. Full suite/post-wave/phase gates/verifier have not run because the plan-local acknowledgment is reached first. Human_needed is not claimed forPhase07. STATE/ROADMAP/REQUIREMENTS Pending and all existing UAT results stay untouched per saved notes and PLAN boundary. Next phase/step, phase.complete, push/PR/merge are not performed.
+
