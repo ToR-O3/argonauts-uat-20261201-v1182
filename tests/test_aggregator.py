@@ -54,6 +54,35 @@ def test_excluded_count_contract(tokens, excluded, expected):
     ]
 
 
+@pytest.mark.parametrize("set_type", [set, frozenset], ids=["set", "frozenset"])
+def test_excluded_count_isolation(set_type):
+    from wordfreq.aggregator import count_words, top_words
+
+    tokens = ["apple", "apple", "pear", "plum"]
+    first = set_type({"apple"})
+    other = set_type({"pear"})
+    snapshots = (first.copy(), other.copy(), tokens.copy())
+    result = count_words(iter(tokens), first)
+    assert result == Counter({"pear": 1, "plum": 1})
+    saved = result.copy()
+    assert count_words(iter(tokens)) == Counter({"apple": 2, "pear": 1, "plum": 1})
+    assert count_words(iter(tokens), other) == Counter({"apple": 2, "plum": 1})
+    assert count_words(iter(tokens), first) == saved
+    assert result == saved
+    assert first == snapshots[0]
+    assert other == snapshots[1]
+    assert tokens == snapshots[2]
+    assert top_words(result, 1) == [("pear", 1)]
+    assert result == saved
+    # Mutating a caller-owned set between calls must not hit a stale cache.
+    if isinstance(first, set):
+        first.clear()
+        first.add("plum")
+        assert count_words(iter(tokens), first) == Counter({"apple": 2, "pear": 1})
+        assert first == {"plum"}
+        assert result == saved
+
+
 def test_count_words_counts_an_iterator():
     assert importlib.util.find_spec("wordfreq.aggregator") is not None, "aggregation module is required"
     from wordfreq.aggregator import count_words
