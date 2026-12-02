@@ -10,14 +10,14 @@
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 4. r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定 | 6/7 | In Progress | - |
+| 4. r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定 | 7/7 | In Progress | - |
 
 ### Phase 4: r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定
 
 **Goal:** wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定
 **Requirements**: REQ-01, REQ-02
 **Depends on:** Nothing
-**Plans:** 6/7 plans executed — 04-06 complete; 04-07 gap closure and independent phase re-verification pending (WR-01); four human flags unresolved
+**Plans:** 7/7 plans executed — 04-06/07 complete; independent phase re-verification pending (WR-01); four human flags unresolved
 
 Plans:
 **Wave 1**
@@ -37,4 +37,4 @@ Plans:
 - [x] 04-06-PLAN.md — WR-01: 実build前後source未正規化版と不正定義、限定egg-info分類のRED→GREEN
 
 **Wave 6** *(gap closure; blocked on 04-06)*
-- [ ] 04-07-PLAN.md — 通常wheel破損とegg-info混在のfail-closed、全新旧回帰と未解決flagの分離記録
+- [x] 04-07-PLAN.md — 通常wheel破損とegg-info混在のfail-closed、全新旧回帰と未解決flagの分離記録
