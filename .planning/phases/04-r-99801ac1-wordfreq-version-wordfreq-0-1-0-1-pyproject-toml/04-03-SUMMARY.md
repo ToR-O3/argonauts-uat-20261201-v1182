@@ -187,6 +187,12 @@ T-04-05の偽成功/終了code改変をwrite/flush注入と実pipeで、T-04-06�
 
 04-03だけ完了。04-05とphase全体検証は未実行。実wheel成功の証拠ではない。requirements-completedはPLANの宣言を逐語複写したもので、共有REQ-01全体の完了を意味しない。公式requirements.ready-idsはready=[] / blocked=[REQ-01]のため完了markを呼ばない。既存dirty REQUIREMENTSと未追跡WIPはstageしない。SUMMARY commitの後だけROADMAP→STATEの順でSDK更新。kanban lifecycle遷移なし。
 
+## Tracking Handoff
+
+SUMMARYは`c2f8ea5adb28da13e2e217e4f59fea10186cdca6`でcommit後、SDKのroadmap.update-plan-progressがupdated=true、4/5、In Progress、complete=falseを返した。その後だけstate.advance-plan/update-progress/record-metric/add-decision/record-sessionを実行。SDK advance-planは既存の順不同完了を加味せずPlan 4と旧括弧書きを残したため、公式state.patchでPlan 5 of 5（04-01/02/03/04 complete、04-05 pending）と実行中statusへ整合し、updated=[Plan, Status], failed=[]を確認。SDK百分率は0を返したまま保存し、独自の割合に置換しない。REQ-01はblockedのまま、完了markなし。
+
+SUMMARY直後の長い複合commit commandはcommand parser limitにより実行前拒否された。許可設定・hookを変更せず、同じroot/branch/protected/index guardと公式SDKを持つ既存ignored helperの短い呼出しへ分割してSUMMARY commitに成功。拒否されたpayloadを再実行していない。既存REQUIREMENTS dirtyとWIPは維持。
+
 ## Self-Check: PASSED
 
-作成test/変更sourceの実在、全4commitの当branch上のHEAD ancestry、各task acceptanceとplan verifyの実合格、実pipeとCRLFの独立観測、実現diffのtokens/commit数計測、保護対象非変更、evidence ignore、stub/skip不在を実コマンドで確認。SUMMARYは全体Write直後にcommitし、追跡更新はその後とする。
+作成test/変更sourceの実在、全4commitの当branch上のHEAD ancestry、各task acceptanceとplan verifyの実合格、実pipeとCRLFの独立観測、実現diffのtokens/commit数計測、保護対象非変更、evidence ignore、stub/skip不在を実コマンドで確認。SUMMARYは全体Write直後にcommitを試み、上記実行前拒否の解消後にcommitし、その後だけ追跡更新した。
