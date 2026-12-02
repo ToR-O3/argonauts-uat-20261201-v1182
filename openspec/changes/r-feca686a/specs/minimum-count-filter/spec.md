@@ -34,6 +34,10 @@ CLIは `--min-count` の既定値を1としなければならない（MUST）。
 - **WHEN** 相異なる12語が各2回現れるファイルを `--min-count 2` だけで処理する
 - **THEN** 従来の既定件数10に従い、語の昇順で先頭10語を各2回として出力する
 
+#### Scenario: 両出力形式で省略と明示値1の互換性を維持
+- **WHEN** 内容が `banana apple banana apple cherry` のファイルを `--top 2` とともに処理し、textとjsonのそれぞれで `--min-count` の省略と `--min-count 1` の明示を比較する
+- **THEN** 各形式の省略・明示の両方が従来と同じ終了コード0、空の標準エラー、同一の標準出力を返し、textは `2\tapple\n2\tbanana\n`、jsonは末尾改行付き配列 `[{"word": "apple", "count": 2}, {"word": "banana", "count": 2}]\n` となる
+
 ### Requirement: 無効な最小出現回数の案内
 
 CLIは、既存の `--top` と同じ整数変換規則で解釈できないN（実行環境の変換上限超過を含む）、値の欠落、1未満のNを引数エラーとして標準エラーに案内し、終了コード2・集計結果の標準出力なしで終了しなければならない（MUST）。整数が1未満の場合の説明は `--min-count must be >= 1` を含まなければならない（MUST）。
@@ -51,6 +55,14 @@ CLIは、既存の `--top` と同じ整数変換規則で解釈できないN（�
 #### Scenario: 値が欠落
 - **WHEN** 入力ファイル引数の後に値を伴わない `--min-count` を指定する
 - **THEN** 終了コード2、標準出力は空となり、標準エラーは `--min-count` に値が必要な旨を示す
+
+#### Scenario: ハイフン始まりの非数値を分離指定
+- **WHEN** 読める入力ファイルに対して `--min-count -abc` を指定する
+- **THEN** 終了コード2、標準出力は空となり、標準エラーは `--min-count` の値欠落として `expected one argument` を示す
+
+#### Scenario: ハイフン始まりの非数値を等号指定
+- **WHEN** 読める入力ファイルに対して `--min-count=-abc` を指定する
+- **THEN** 終了コード2、標準出力は空となり、標準エラーは `--min-count` の整数変換エラーとして `invalid int value` と `-abc` を示す
 
 #### Scenario: ファイル名が値の位置にある
 - **WHEN** `wordfreq --min-count file.txt` を実行する
@@ -76,6 +88,10 @@ CLIは既存の整数引数との互換性を維持し、前後の空白、先�
 
 #### Scenario: 一意な省略形
 - **WHEN** 同じファイルに `--min 2` または `--min-c 2` を指定する
+- **THEN** 完全形の `--min-count 2` と同じく終了コード0、標準出力は `2\tapple\n` となる
+
+#### Scenario: 最短の一意な省略形
+- **WHEN** 内容が `apple apple banana` のファイルに `--m 2` または `--mi 2` を指定する
 - **THEN** 完全形の `--min-count 2` と同じく終了コード0、標準出力は `2\tapple\n` となる
 
 ### Requirement: 引数検査の優先順
@@ -154,13 +170,13 @@ CLIは `--top` の指定有無によらず、閾値で絞り込んでから上�
 
 ### Requirement: ヘルプで閾値の意味を確認
 
-CLIの `--help` は `--min-count N` の指定方法、既定値1、N回未満を除外してN回は残す意味を説明しなければならない（MUST）。表示は標準出力に行い、入力ファイルなしで終了コード0としなければならない（MUST）。ヘルプより前の整数変換エラーは終了コード2を優先し、ヘルプ到達後の引数と解析後の下限検査は実行してはならない（MUST NOT）。
+CLIの `--help` は `--min-count N` の指定方法、既定値1、N回未満を除外してN回は残す意味、1未満は引数エラーとなること、上位結果の選択より先に適用することを説明しなければならない（MUST）。表示は標準出力に行い、入力ファイルなしで終了コード0としなければならない（MUST）。ヘルプより前の整数変換エラーは終了コード2を優先し、ヘルプ到達後の引数と解析後の下限検査は実行してはならない（MUST NOT）。
 
 出典：r-feca686a/FR-103
 
 #### Scenario: ファイル指定なしのヘルプ
 - **WHEN** `wordfreq --help` を実行する
-- **THEN** 終了コード0、標準エラーは空となり、標準出力に `--min-count N` と `minimum count (default: 1); exclude words with count < N, keep count >= N` の説明を含む。端末幅による折返しと字下げを許容し、検証時は改行を含む連続空白を単一の空白へ正規化して照合する
+- **THEN** 終了コード0、標準エラーは空となり、標準出力に `--min-count N` と `minimum count (default: 1); exclude words with count < N, keep count >= N; N must be >= 1; applied before top selection` の説明を含む。端末幅による折返しと字下げ、環境による着色を許容し、検証時はANSIエスケープシーケンスを除去した後、改行を含む連続空白を単一の空白へ正規化して照合する
 
 #### Scenario: ヘルプより前の変換エラー
 - **WHEN** 入力ファイルなしで `wordfreq --min-count abc --help` を実行する
@@ -173,3 +189,17 @@ CLIの `--help` は `--min-count N` の指定方法、既定値1、N回未満を
 #### Scenario: 下限検査前にヘルプで終了
 - **WHEN** 入力ファイルなしで `wordfreq --min-count 0 --help` を実行する
 - **THEN** 終了コード0、標準エラーは空となり、標準出力にヘルプを表示し、下限エラーは案内しない
+
+### Requirement: READMEで説明と再現可能な使用例を確認
+
+`README.md` は使い方の節を備え、無ければ新設しなければならない（MUST）。同じ節に英語で `--min-count N` の説明と、入力内容・実行コマンド・期待出力を揃えた使用例を記載しなければならない（MUST）。説明は既定値1、N回未満の除外とN回の包含、1未満の引数エラー、上位選択より先の適用を伝えなければならない（MUST）。見本入力ファイルの追加は必須としない。
+
+出典：r-feca686a/FR-104
+
+#### Scenario: 使い方の節と言語
+- **WHEN** 利用者が `README.md` の使い方の節を読む
+- **THEN** 英語の `Usage` 節があり、同じ節で `--min-count N` の指定方法と使用例を確認できる。説明文は `default: 1`、`exclude words with count < N`、`keep count >= N`、`N must be >= 1`、`applied before top selection` をすべて含み、1未満を引数エラーと示す `argument error` も含む。説明文の照合では改行を含む連続空白を単一の空白へ正規化する
+
+#### Scenario: READMEの使用例を再現
+- **WHEN** READMEに記載した前提（`python3` で対応Pythonとリポジトリのwordfreqを実行でき、ルートに `sample.txt` が存在しない）を満たす環境で、記載入力 `apple apple apple banana banana cherry` をUTF-8の `sample.txt` に保存し、ルートで同じ節の `python3 -m wordfreq sample.txt --min-count 2 --top 5` を実行する。コマンドはコードブロック内のプロンプト記号なしの単独行とし、原文の行をそのまま実行する
+- **THEN** 終了コード0、標準エラーは空となり、標準出力は同じ節の期待出力と完全一致し、閾値と同数のbananaが残り、閾値未満のcherryは出力しない。期待出力はコードブロック内に実タブと末尾改行を含む2行（バイト表現 `3\tapple\n2\tbanana\n`）で記載する。照合対象はREADME原文から開始・終了フェンスを除いて抽出したブロック内容のUTF-8バイトとし、空白・改行を正規化しない。検証担当は成功・失敗によらず作成した `sample.txt` を削除する。既存ファイルがある場合は上書きせず、前提を満たす別の作業コピーで検証する。この後始末もREADMEに明記する
