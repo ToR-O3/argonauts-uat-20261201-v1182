@@ -289,3 +289,84 @@ import wordfreq.versioning
     assert result.stdout == b""
     assert result.stderr == b""
     assert result.returncode == 0
+
+
+def test_adjacent_build_metadata_uses_source_without_inspecting_files(resolver_source, monkeypatch):
+    versioning, root = resolver_source
+    owner = FakeDistribution(root, identity="wordfreq.egg-info",
+                             files=AssertionError("source ownership list must not be read"),
+                             version=AssertionError("source metadata version must not be read"))
+    owner._path.mkdir()
+    set_candidates(monkeypatch, versioning, [owner])
+    assert versioning.resolve_version() == "0.1.0"
+    assert owner.calls == [("locate", "wordfreq/__init__.py")]
+
+
+@pytest.mark.parametrize("identity", ["owner.dist-info", "other.egg-info", "nested/wordfreq.egg-info"])
+def test_other_metadata_directories_remain_ordinary_owners(resolver_source, monkeypatch, identity):
+    versioning, root = resolver_source
+    owner = FakeDistribution(root, identity=identity, files=None)
+    owner._path.mkdir(parents=True)
+    set_candidates(monkeypatch, versioning, [owner])
+    with pytest.raises(versioning.VersionError):
+        versioning.resolve_version()
+
+
+@pytest.mark.parametrize("kind", ["missing", "file", "outside-symlink"])
+def test_non_directory_or_outside_egg_info_is_not_source(resolver_source, monkeypatch, tmp_path, kind):
+    versioning, root = resolver_source
+    owner = FakeDistribution(root, identity="wordfreq.egg-info", files=None)
+    if kind == "file":
+        owner._path.write_bytes(b"")
+    elif kind == "outside-symlink":
+        outside = tmp_path / "outside.egg-info"
+        outside.mkdir()
+        owner._path.symlink_to(outside, target_is_directory=True)
+    set_candidates(monkeypatch, versioning, [owner])
+    with pytest.raises(versioning.VersionError):
+        versioning.resolve_version()
+
+
+def test_provider_without_metadata_path_uses_listed_identity(resolver_source, monkeypatch):
+    versioning, root = resolver_source
+    owner = FakeDistribution(root, files=["wordfreq/__init__.py", "owner.dist-info/METADATA"])
+    del owner._path
+    set_candidates(monkeypatch, versioning, [owner])
+    assert versioning.resolve_version() == "9.8.7"
+    owner._files = None
+    with pytest.raises(versioning.VersionError):
+        versioning.resolve_version()
+
+
+def test_matching_metadata_location_resolve_failure_has_cause(resolver_source, monkeypatch):
+    versioning, root = resolver_source
+    owner = FakeDistribution(root, identity="wordfreq.egg-info")
+    owner._path.mkdir()
+    original = Path.resolve
+
+    def denied(path, *args, **kwargs):
+        if path == owner._path:
+            raise PermissionError("metadata location denied")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", denied)
+    set_candidates(monkeypatch, versioning, [owner])
+    with pytest.raises(versioning.VersionError) as caught:
+        versioning.resolve_version()
+    assert isinstance(caught.value.__cause__, PermissionError)
+    assert ("files",) not in owner.calls
+
+
+def test_unrelated_metadata_location_is_not_resolved(resolver_source, monkeypatch, tmp_path):
+    versioning, root = resolver_source
+    owner = FakeDistribution(tmp_path / "foreign", files=AssertionError("unrelated files"))
+    original = Path.resolve
+
+    def denied(path, *args, **kwargs):
+        if path == owner._path:
+            raise AssertionError("unrelated location")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", denied)
+    set_candidates(monkeypatch, versioning, [owner])
+    assert versioning.resolve_version() == "0.1.0"

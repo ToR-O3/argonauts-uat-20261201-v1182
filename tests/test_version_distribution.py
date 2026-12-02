@@ -47,6 +47,7 @@ def build_wheel(root, version):
     packaging_command(["uv", "build", "--wheel", "--python", sys.executable,
                        "--out-dir", str(root / "wheels"), "--no-config", "--no-cache",
                        "--default-index", "https://pypi.org/simple", str(source)], root)
+    source_after = installed_cli(source, root, "--version")
     wheels = list((root / "wheels").glob("*.whl"))
     assert len(wheels) == 1
     wheel = wheels[0]
@@ -63,7 +64,8 @@ def build_wheel(root, version):
     assert (source / "pyproject.toml").read_bytes() == definition
     print(json.dumps({"wheel": str(wheel), "site": str(site), "oracle": oracle,
                       "source": str(source)}))
-    return {"root": root, "source": source, "site": site, "wheel": wheel, "oracle": oracle}
+    return {"root": root, "source": source, "site": site, "wheel": wheel, "oracle": oracle,
+            "source_before": source_result, "source_after": source_after}
 
 
 @pytest.fixture(scope="module")
@@ -159,11 +161,39 @@ def normalized_install(tmp_path_factory):
 
 
 def test_wheel_normalization(normalized_install, tmp_path):
-    # build_wheel observed unnormalized source before building this exact definition.
     oracle = normalized_install["oracle"]
     assert oracle != "01.02.003"
     assert oracle == "1.2.3"
     assert_version(installed_cli(normalized_install["site"], tmp_path, "--version"), oracle)
+    assert_version(normalized_install["source_before"], "01.02.003")
+    assert_version(normalized_install["source_after"], "01.02.003")
+    assert_version(installed_cli(normalized_install["source"], tmp_path, "--version"), "01.02.003")
+
+
+def assert_built_source_metadata(source, cwd):
+    assert (source / "wordfreq.egg-info").is_dir()
+    probe = isolated_python(source, cwd, '''
+from importlib import metadata
+owners = [dist for dist in metadata.distributions(name="wordfreq")
+          if Path(dist.locate_file("wordfreq/__init__.py")).resolve() == executing]
+assert len(owners) == 1
+owner = owners[0]
+assert Path(owner._path).resolve() == Path(sites[0]) / "wordfreq.egg-info"
+assert owner.version == "1.2.3"
+''')
+    assert probe.stdout == b""
+    assert probe.stderr == b""
+    assert probe.returncode == 0
+
+
+def test_built_source_version_tracer(normalized_install, tmp_path):
+    source = normalized_install["source"]
+    assert_built_source_metadata(source, tmp_path)
+    assert normalized_install["oracle"] == "1.2.3"
+    assert_version(installed_cli(normalized_install["site"], tmp_path, "--version"), "1.2.3")
+    assert_version(normalized_install["source_before"], "01.02.003")
+    assert_version(normalized_install["source_after"], "01.02.003")
+    assert_version(installed_cli(source, tmp_path, "--version"), "01.02.003")
 
 
 @pytest.mark.parametrize("foreign_first", [True, False])
