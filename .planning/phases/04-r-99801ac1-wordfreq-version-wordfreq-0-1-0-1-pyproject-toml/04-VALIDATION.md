@@ -142,3 +142,29 @@ task/脅威の割当を以下に確定。すべて将来実行の対象であり
 - 既存setuptools>=61/setuptools.build_metaの隔離build/install限定承認は04-04-SUMMARYと本書の原応答を再利用。SUS unknown-downloadsは維持。新package/用途なら解決/導入前にblocking-human停止し、yoloでも承認を代行しない。
 - 計画時の既存collect-onlyは2target88件（0.04秒）/全体325件（0.11秒）、各exit0。新ケースは未作成、試験body/build/install未実行。正確な4 automated bodyのbash -nはexit0。これらは静的成立確認だけ。
 - E-04-01/02のunclassified/unresolved/null、およびdescriptor-less禁止事項2件はmanual-only/flagged-unverifiedを保持。Windows証拠はPOSIX上のstream再現であり実機測定ではない。原VERIFICATIONと要件checkbox・phase/board完了はこの追記で変更しない。
+
+## 04-06/07 — WR-01 gap群の実行証拠（2026-12-02 UTC）
+
+前節のpending executionと旧325件は計画・過去実行時の履歴として保持。本節は追加群の実測であり、独立phase再検証や人の受容を代行しない。
+
+- 承認の前提を04-04-SUMMARYと本書の逐語記録で確認。**人の原応答「setuptoolsの公式取得元とSUS理由を確認し、隔離build/installを承認」**。既存`setuptools>=61` / `setuptools.build_meta`の隔離コピー内ローカルwheel検証だけに同一scopeで再利用（AD-102追補参照）。新package・外部同名wordfreq・公開配布・永続環境導入なし。SUS / unknown-downloadsを維持。
+- 04-06実行履歴（同SUMMARY、3task commit `65fd71d` / `ff8a1bb` / `2681325`）: 真正RED 3 failed, 72 passed in 2.17s、修正後75 passed in 1.97s。不正定義拡張は初回133 passed in 8.65sのtest-only GREEN。最終133 passed in 8.50s、exit0。新tracer1・不正定義32・読取障害1と分類unitを含む。
+- 本04-07でも再実行した独立oracle: 同一定義`01.02.003`の実source_beforeとsource_afterはともにstdout=`b'wordfreq 01.02.003\n'`、stderr空、status0。同じ実buildのwheel ZIP METADATAは`1.2.3`で導入CLIも`b'wordfreq 1.2.3\n'`、stderr空、status0。egg-infoの版へsourceを代替しない。
+- 04-07-01: 実wheel0.1.0のコピーに正常TOMLと実build由来egg-info1.2.3を共存させる。両Distributionのlocateがsite内の実initに一致することと版差を先にassert。全FAILURES15種を通常dist-infoだけに適用し、自然列挙・egg-info先頭・末尾の3通りで公開CLIを実行。各々stdout空、stderr=`b'wordfreq: unable to obtain version\n'`、status1。既存TOMLのみの15破損群は削除せず共有damage helperを使う。
+- 正常混在は固定期待`b'wordfreq 0.1.0\n'`・stderr空・status0。egg-info前後×同一metadata重複有無の4対照すべて合格。別所在の所有者複数は同版でも異版でも失敗。期待値は製品出力から生成しない。
+- **初回からGREEN**: 下表initial。04-06の修正を消費するtest-only characterizationであり、偽RED・本体変更なし。tracer feedback gateもcommit後再実行して成功。
+
+共通prefix `P = timeout 55s env PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest`、suffix `S = -q -p no:cacheprovider`。実記録はignored `.gsd/plan-evidence/04-07/`。
+
+| 実行 | Command | 実結果 | wall秒 | exit |
+|---|---|---|---|---|
+| initial | `P tests/test_version_distribution.py S` | 77 passed in 11.12s | 11.294260425 | 0 |
+| tracer feedback | 同上 | 77 passed in 11.32s | 11.473101931 | 0 |
+| collection | `P tests S --collect-only` | 389 tests collected in 0.11s | 0.274627062 | 0 |
+| full exact | `P tests S` | 389 passed in 18.33s | 18.498654824 | 0 |
+| full JUnit | `P tests S --junitxml=.gsd/plan-evidence/04-07/full.xml` | 389 passed in 18.98s | 19.182611541 | 0 |
+
+- 全389件は04-06後370件＋混在破損15＋正常/順序/重複対照4。help長短・argv両順序/終端/非対応・入力禁止spy/実FIFO・旧省略形・版なし集計・取得/出力/flush二次障害・実pipe・LF対照を含むtests全体を除外なしで実行。0件/skip/xfail/timeoutによる成功なし。55秒上限を維持。
+- Windows証拠は**Windows改行変換stream再現（POSIX上）**。text write対照CRLFとhelper/mainのLFを含む。native Windows実測は実施していない。
+- **未解決4 flagはそのまま**: E-04-01/REQ-01、E-04-02/REQ-02のcategory=unclassified、status=unresolved、verification/resolution/reason=null。descriptor-less禁止事項2件はmanual-only/flagged-unverified。新wired-check/backstop descriptorなし、分類の受容/overrideなし。
+- **nyquist_compliant=falseを維持**。原VERIFICATIONのgaps_found / 14/17、旧PLAN/SUMMARY、承認済み仕様・設計、REQUIREMENTS checkboxは変更しない。独立再検証と残りgateは親が所有し、本planでphase.complete・phase進行・board遷移・push/PR/mergeは行わない。
