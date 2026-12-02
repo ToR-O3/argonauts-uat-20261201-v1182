@@ -33,3 +33,20 @@ None. No implementation, feature tests, SUMMARY, acceptance, or phase advancemen
 Phase06依存ゲートの充足または未受容を保持したPhase07着手の明示許可を親の正式記録で読取り確認できる。記録がなければblocking-human停止し実装しない。
 
 承認済み要求・仕様・設計、STATE、ROADMAP、要件Pending、既存UAT結果は変更しない。push・PR・merge・別phase/工程は実行しない。着手条件を確認できる応答を待つ。
+
+## Resume checkpoint — previous_phase_check
+
+Prior checkpoint above is historical. On this resume, the saved I1 answer in `.argonauts-line/framework-answers.json` explicitly permits Phase07 implementation while retaining Phase06 nonacceptance. Read-only `git show --no-patch --format=fuller 79338df` resolved approval commit `79338df3b52ca5877adc3ded50effb673f57a4e4` with subject `argonauts: approve r-feca686a`. The task's dependency precondition is therefore met; it is not being requested again.
+
+Official `init.execute-phase 07` still reports three incomplete plans, no summaries, and zero duplicate threat IDs. `phase-plan-index 07` reports only 07-01 ready; 07-02 awaits 07-01, and 07-03 awaits 07-01/07-02. `evaluation-scope --plan 07-01 --commits-only --milestone-bound --max-commits 30 --raw` resolves no task commits. Current branch `argonauts/line/r-feca686a` is not protected. `dispatch-isolation` resolves none (project use_worktrees=false), and `phase.tdd-applicable` resolves true from task attributes. No active execute:pre hooks. No executor or implementation has started, so STATE current position remains unchanged.
+
+A distinct mandatory question is reached in official `execute-plan.md`, step `previous_phase_check` (lines 220–228). Its summary-list query returned 14 entries; the instructed second-to-last is `06-02-SUMMARY.md`. That artifact's `Issues Encountered / Unresolved Handoff` retains PRD A1, E-06-01/02 unclassified/unresolved, P-06-01/02 unverified/flagged, and prior human-needed judgments. The workflow requires a choice when that section or Next Phase Readiness has unresolved blockers. No saved answer has this question and these options. Choosing to proceed without the required response would be an agent decision; no such choice is made.
+
+Official question/header (verbatim): `Previous Issues`
+
+Official options (verbatim, original order):
+1. `Proceed anyway`
+2. `Address first`
+3. `Review previous`
+
+No recommendation is supplied by the workflow. Await this selection only; it does not ask the user to accept Phase06 and does not reopen the already answered implementation-start precondition. No implementation, feature-test run, SUMMARY, requirements completion, acceptance, phase advancement, push, PR, or merge has occurred on this resume.
