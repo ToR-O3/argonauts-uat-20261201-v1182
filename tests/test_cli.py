@@ -48,6 +48,53 @@ def test_short_tracer_outputs(tmp_path, output_format, use_exclusion, expected):
     assert exclusion.read_bytes() == b"CAT\n"
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("repetitions", [0, 1, 2], ids=["omitted", "once", "repeated"])
+@pytest.mark.parametrize("use_exclusion", [False, True], ids=["no-file", "file"])
+@pytest.mark.parametrize("case", ["boundary", "top-two", "default-ten"])
+def test_short_option_and_top_contract(tmp_path, output_format, repetitions, use_exclusion, case):
+    path = tmp_path / "input.txt"
+    exclusion = tmp_path / "exclude.txt"
+    if case == "boundary":
+        data, excluded_data = b"a I an cat cat", b"CAT\n"
+        pairs = ([("an", 1)] if use_exclusion else [("cat", 2), ("an", 1)])
+        if not repetitions:
+            pairs = ([("a", 1), ("an", 1), ("i", 1)] if use_exclusion else
+                     [("cat", 2), ("a", 1), ("an", 1), ("i", 1)])
+        extra = []
+    elif case == "top-two":
+        data, excluded_data = b"a a a bb bb cc", b"BB\n"
+        pairs = ([("cc", 1)] if use_exclusion else [("bb", 2), ("cc", 1)])
+        if not repetitions:
+            pairs = ([("a", 3), ("cc", 1)] if use_exclusion else [("a", 3), ("bb", 2)])
+        extra = ["--top", "2"]
+    else:
+        data = b"a a a a aa bb cc dd ee ff gg hh ii jj kk ll"
+        excluded_data = b"AA\n"
+        # Eleven/twelve eligible words prove the actual default limit of ten;
+        # the frequent one-character word must not take a slot when enabled.
+        eligible = (["bb", "cc", "dd", "ee", "ff", "gg", "hh", "ii", "jj", "kk", "ll"]
+                    if use_exclusion else
+                    ["aa", "bb", "cc", "dd", "ee", "ff", "gg", "hh", "ii", "jj", "kk", "ll"])
+        pairs = ([(word, 1) for word in eligible[:10]] if repetitions else
+                 [("a", 4), *[(word, 1) for word in eligible[:9]]])
+        extra = []
+    path.write_bytes(data)
+    exclusion.write_bytes(excluded_data)
+    options = ["--exclude-short"] * repetitions
+    if use_exclusion:
+        options.extend(["--exclude", exclusion])
+    # Omit --format for text to exercise the real default, including default ten.
+    if output_format == "json":
+        options.extend(["--format", "json"])
+    result = run_cli_bytes(path, *options, *extra)
+    expected = ("".join(f"{count}\t{word}\n" for word, count in pairs) if output_format == "text"
+                else json.dumps([{"word": word, "count": count} for word, count in pairs]) + "\n")
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected.encode(), b"")
+    assert path.read_bytes() == data
+    assert exclusion.read_bytes() == excluded_data
+
+
 @pytest.mark.parametrize("data", [b"\xef", b"\xef\xbb"])
 @pytest.mark.parametrize("output_format", ["text", "json"])
 def test_exclude_incomplete_bom_is_decode_error(tmp_path, data, output_format):
