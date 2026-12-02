@@ -131,10 +131,10 @@ task/脅威の割当を以下に確定。すべて将来実行の対象であり
 
 | Task | Requirement | Added verification | Threat | Status |
 |---|---|---|---|---|
-| 04-06-01 | REQ-01 | 同一sourceの実build前後01.02.003 / 同wheel1.2.3、限定metadata所在分類 | T-04-10/SC | pending execution |
-| 04-06-02 | REQ-01 | 実build済みsourceの欠落/解析/name/type/空/dynamic/読取失敗を三値観測 | T-04-11/SC | pending execution |
-| 04-07-01 | REQ-01 | 実wheel全15破損＋正常TOML＋実source egg-infoの共存/正常対照 | T-04-12/SC | pending execution |
-| 04-07-02 | REQ-01/REQ-02 | 全新旧suite、件数/時間/exitと4人間flag/Windows証拠種別を分離 | T-04-13/SC | pending execution |
+| 04-06-01 | REQ-01 | 同一sourceの実build前後01.02.003 / 同wheel1.2.3、限定metadata所在分類 | T-04-10/SC | verified（下記gap再監査） |
+| 04-06-02 | REQ-01 | 実build済みsourceの欠落/解析/name/type/空/dynamic/読取失敗を三値観測 | T-04-11/SC | verified（下記gap再監査） |
+| 04-07-01 | REQ-01 | 実wheel全15破損＋正常TOML＋実source egg-infoの共存/正常対照 | T-04-12/SC | verified（下記gap再監査） |
+| 04-07-02 | REQ-01/REQ-02 | 全新旧suite、件数/時間/exitと4人間flag/Windows証拠種別を分離 | T-04-13/SC | verified（下記gap再監査） |
 
 - 最初のtracerは新test本体の公開bytes差分でREDを観測してからresolverを修正する。build後assertをfixture setupに置いてfixture errorを真正REDとしない。後続の既存GREENはtest-only拡張と記録しREDを捏造しない。
 - source_before/source_afterとwheelの独立oracleを保持。build済みsourceの異常ケースはmodule共有fixtureを直接壊さずケースごとのコピーを使う。PermissionErrorは対象TOMLのrb読取りだけに子processで注入し、到達を確認する。
@@ -168,3 +168,9 @@ task/脅威の割当を以下に確定。すべて将来実行の対象であり
 - Windows証拠は**Windows改行変換stream再現（POSIX上）**。text write対照CRLFとhelper/mainのLFを含む。native Windows実測は実施していない。
 - **未解決4 flagはそのまま**: E-04-01/REQ-01、E-04-02/REQ-02のcategory=unclassified、status=unresolved、verification/resolution/reason=null。descriptor-less禁止事項2件はmanual-only/flagged-unverified。新wired-check/backstop descriptorなし、分類の受容/overrideなし。
 - **nyquist_compliant=falseを維持**。原VERIFICATIONのgaps_found / 14/17、旧PLAN/SUMMARY、承認済み仕様・設計、REQUIREMENTS checkboxは変更しない。独立再検証と残りgateは親が所有し、本planでphase.complete・phase進行・board遷移・push/PR/mergeは行わない。
+
+## Gap再監査 — 保存済みStep 4回答の適用
+
+今回の `.argonauts-line/framework-answers.json` `[0].answers[0]` は同じ4件のgapに対する人の回答 **「Skip — mark manual-only」** を含む。前回の停止をこの回答で再開し、上記Manual-Only 4行を重複追加せず保持する。E-04-01/02の分類、null根拠、禁止事項2件のflagを受容済みへ変更しない。
+
+全7計画の14 taskの検証先とSUMMARY、現物試験を再照合。追加04-06/07の4 taskをverifiedへ更新した。今回の実再実行 `timeout 55s env PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest tests -q -p no:cacheprovider` は **389 passed in 18.83s / exit 0**。必須wheel/stream/FIFO群を除外せず、skip/xfailなし。公開動作の試験合格と要求分類の人間判断を区別し、status=validated / nyquist_compliant=false / VALIDATED (PARTIAL)を維持する。次工程へは進めない。
