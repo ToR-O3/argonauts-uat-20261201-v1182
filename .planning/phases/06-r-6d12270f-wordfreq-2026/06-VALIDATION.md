@@ -1,15 +1,15 @@
 ---
 phase: "06"
 slug: "r-6d12270f-wordfreq-2026"
-status: draft
+status: validated
 nyquist_compliant: false
-wave_0_complete: false
+wave_0_complete: true
 created: "2026-12-03"
 ---
 
 # Phase 06 — Validation Strategy
 
-計画段階の検証契約。新機能の実装・試験実行済みを意味しない。
+計画段階の検証契約を実行後に監査した記録。動作試験合格と人の受容・承認は別である。2026-12-03の再開ではframework_answersのI1最新回答「Skip — mark manual-only」とnotesを照合し、E-06-01/02・P-06-01/02を手動確認のみとして保持する。nyquist_compliantはfalse（partial）のまま。以下の計画時記録は履歴として残す。
 
 ## Test Infrastructure
 
@@ -47,7 +47,7 @@ Full suiteは既存 `tests/test_version_distribution.py` を除外しない。�
 
 ## Per-Task Verification Map
 
-実Task IDとPLANのautomatedを同期済み。既存ファイルはgit ls-filesで確認したが、列挙する新symbolはまだ未作成。各taskのW0/REDで作成し、収集を確認してから検証する。計画時に試験実行はしていない。
+実Task IDとPLANのautomatedを同期済み。計画時には新symbolは未作成だったが、実行後は全symbolの存在と収集を確認済み。前回独立監査のFullは788 passed / 49.68s、短語selectorは179件収集。今回のStep4回答は機械分類や禁止事項の専用検証の代わりではない。
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---|---|---|---|---|---|---|---|---|---|
@@ -87,4 +87,27 @@ Full suiteは既存 `tests/test_version_distribution.py` を除外しない。�
 - [ ] 新試験のフィードバック時間を計測。
 - [ ] 独立validate-phase前にnyquist_compliantをtrueにしない。
 
-**Approval:** pending（計画のみ）
+**Approval:** 自動動作mapは検証済み、手動確認・人間受容はpending（Nyquist partial）。
+
+## 実行後の監査・保存済み回答
+
+全6 taskはCOVERED。各tracer、Unicode/数字行列、厳密bytes、引数/取得禁止、help/alias/versionの証拠は各SUMMARYと現物試験を対応付けた。Per-Task Mapのpending欄およびW0記述は計画時の履歴であり、現在の判定は次表。
+
+| Task ID | File Exists | Audit Status |
+|---|---|---|
+| 06-01-01 | yes | COVERED |
+| 06-01-02 | yes | COVERED |
+| 06-02-01 | yes | COVERED |
+| 06-02-02 | yes | COVERED |
+| 06-03-01 | yes | COVERED |
+| 06-03-02 | yes | COVERED |
+
+Step4原文「Call AskUserQuestion with gap table and options:」、選択肢順「Fix all gaps」「Skip — mark manual-only」「Cancel」がframework_answers I1 sourceと一致。最新のsource_answerを適用し、追加テストの生成は選択しない。E-06-01/02はunclassified/unresolved、verification=null、P-06-01/02はunverified/flaggedのままManual-Onlyへ記録済み。A1およびPhase04/05の既存human_neededも未受容のまま。機械的に検証できない項目をgreenに変更していない。
+
+## Validation Audit 2026-12-02
+
+| Metric | Count |
+|---|---|
+| Gaps found | 4 |
+| Resolved | 0 |
+| Escalated | 4 |
