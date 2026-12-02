@@ -102,6 +102,33 @@ def test_short_unicode_numeric_matrix(tmp_path, output_format, text, enabled,
     assert path.read_bytes() == data
 
 
+@pytest.mark.parametrize("data,options,expected", [
+    pytest.param(b"bb aa 12", [], b"1\t12\n1\taa\n1\tbb\n", id="default-text"),
+    pytest.param(b"bb aa 12", ["--format", "text"], b"1\t12\n1\taa\n1\tbb\n",
+                 id="explicit-text"),
+    pytest.param(b"bb aa 12", ["--format", "json"],
+                 b'[{"word": "12", "count": 1}, {"word": "aa", "count": 1}, '
+                 b'{"word": "bb", "count": 1}]\n', id="ordered-json"),
+    pytest.param("２０２６ 2026年".encode("utf-8"), ["--format", "json"],
+                 b'[{"word": "2026\\u5e74", "count": 1}, '
+                 b'{"word": "\\uff12\\uff10\\uff12\\uff16", "count": 1}]\n',
+                 id="non-ascii-json"),
+    pytest.param(b"", ["--format", "text"], b"", id="empty-text"),
+    pytest.param(b"", ["--format", "json"], b"[]\n", id="empty-json"),
+    pytest.param(b",.! ;\t\n", ["--format", "text"], b"", id="separators-text"),
+    pytest.param(b",.! ;\t\n", ["--format", "json"], b"[]\n", id="separators-json"),
+    pytest.param(b"a 7", ["--format", "text"], b"", id="all-short-text"),
+    pytest.param(b"a 7", ["--format", "json"], b"[]\n", id="all-short-json"),
+])
+def test_short_output_bytes_matrix(tmp_path, data, options, expected):
+    path = tmp_path / "input.txt"
+    path.write_bytes(data)
+    result = run_cli_bytes(path, "--exclude-short", *options)
+    # Compare the entire stream, including JSON spaces, ASCII escapes and LF.
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
 @pytest.mark.parametrize("output_format", ["text", "json"])
 @pytest.mark.parametrize("repetitions", [0, 1, 2], ids=["omitted", "once", "repeated"])
 @pytest.mark.parametrize("use_exclusion", [False, True], ids=["no-file", "file"])
