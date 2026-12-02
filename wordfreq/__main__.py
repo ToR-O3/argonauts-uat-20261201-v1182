@@ -4,7 +4,7 @@ import errno
 import os
 import sys
 
-from .aggregator import count_words, top_words
+from .aggregator import count_words, filter_short_words, top_words
 from .formatters import format_json, format_text
 from .sources import ExclusionFileSource, FileSource, InputError
 from .tokenizer import iter_exclusion_words, iter_tokens
@@ -86,6 +86,12 @@ def build_parser() -> argparse.ArgumentParser:
               "Unicode surrounding whitespace; compare whole entries by casefold "
               "exact match. Omitted: no exclusions. Repeated: last FILE only."),
     )
+    parser.add_argument(
+        "--exclude-short", action="store_true", default=False,
+        help=("optionally exclude words shorter than 2 Unicode code points after "
+              "normalization; apply the same length condition to numbers. "
+              "Omitted: no length exclusions."),
+    )
     return parser
 
 
@@ -124,7 +130,10 @@ def main(argv: list[str] | None = None) -> None:
     except InputError as error:
         print(error, file=sys.stderr)
         sys.exit(1)
-    pairs = top_words(count_words(iter_tokens(text), excluded), args.top)
+    tokens = iter_tokens(text)
+    if args.exclude_short:
+        tokens = filter_short_words(tokens)
+    pairs = top_words(count_words(tokens, excluded), args.top)
     output = format_json(pairs) if args.format == "json" else format_text(pairs)
     sys.stdout.write(output)
     sys.exit(0)
