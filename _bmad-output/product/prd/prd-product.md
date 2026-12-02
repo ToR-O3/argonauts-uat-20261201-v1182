@@ -4,7 +4,7 @@ template: prd
 version: 1.1.0
 status: final
 created: "2026-12-01"
-updated: "2026-12-01"
+updated: "2026-12-03"
 ---
 
 # wordfreq 既存機能の要求整理
@@ -15,7 +15,7 @@ updated: "2026-12-01"
 - [Vision — 製品の位置付け](#vision)
 - [Users and journeys — 利用者と用途](#users-and-journeys)
 - [Glossary — 用語](#glossary)
-- [Features and requirements — 既存機能 FR-1〜FR-4](#features-and-requirements)
+- [Features and requirements — 既存機能 FR-1〜FR-9](#features-and-requirements)
 - [Rules — 共通規則 RULE-1〜RULE-3](#rules)
 - [Non-goals — 対象外](#non-goals)
 - [MVP scope — 範囲](#mvp-scope)
@@ -29,11 +29,11 @@ updated: "2026-12-01"
 
 依頼者と後続の要求整理担当が、現時点の機能と未決事項を区別して扱えるようにするinitiativeレベルのPRD。目的、利用者、既存機能、共通規則、対象外を記録し、細かな要求、設計、実装手順は決めない。
 
-指定入力は `.argonauts-line/inputs.json` が挙げる `README.md` と `pyproject.toml`。前者はArgonauts v1.10の受入試験リポジトリであること、後者はPythonパッケージ `wordfreq` 0.1.0であることを示すが、製品の事業目的や対象利用者は記載していない。追加で `wordfreq/` のコードを読み、下記の既存機能を確認した。コードの読解結果であり、この文書では動作試験の合格を主張しない。
+初版では `README.md`、`pyproject.toml` と `wordfreq/` のコードから既存能力を整理した。版表示・ヘルプ案内の根拠は `_bmad-output/initiative-r-99801ac1/prd/prd-r-99801ac1.md`。今回の更新では `_bmad-output/initiative-r-f410a419/prd/prd-r-f410a419.md`、現行コードとREADMEを照合し、除外ファイルによる集計と利用案内を能力一覧に加える。細かな要求は各変更要求PRDと下位仕様に残す。検証状況は下記Success metrics節の報告を参照し、本工程で機能試験を再実行したとは主張しない。
 
 ## Vision
 
-`wordfreq` は、今回、受入試験用の既存機能を記録する対象として扱う（OQ-1の回答）。ファイルから語の出現頻度を集計し、上位の語と件数を出力するコマンドライン機能がある。
+`wordfreq` は、今回、受入試験用の既存機能を記録する対象として扱う（OQ-1の回答）。ファイルから語の出現頻度を集計し、上位の語と件数を出力するコマンドライン機能がある。版の確認とその案内に加え、入力テキスト自体を編集せず、ファイルで指定した語を集計から除く機能と利用案内も備える。
 
 今回の文書化の目的は、既存機能を起点に範囲を共有し、後続工程で根拠のない機能や利用者像が追加されることを防ぐこと。実利用向けの製品企画には広げない。
 
@@ -41,7 +41,9 @@ updated: "2026-12-01"
 
 主な対象利用者は受入試験の実施者であり、既存機能を検証するために利用する（OQ-2の回答）。コマンドラインでファイルを渡し、頻度結果を受け取って既存能力を確認する。個人名を伴う実利用者の体験談は提供されていないため、創作しない。
 
-検証する機能の対応は、ファイルの取得が FR-1、集計が FR-2、上位結果の選択が FR-3、結果の受け取りが FR-4。
+検証する機能の対応は、ファイルの取得が FR-1、集計が FR-2、上位結果の選択が FR-3、結果の受け取りが FR-4。実施者はヘルプで版の確認方法を知り（FR-6）、版を確認できる（FR-5）。
+
+除きたい語がある場合は、除外ファイルで指定して頻度結果を受け取る（FR-7）。指定方法はヘルプ（FR-8）とREADMEの使い方（FR-9）で確認する。
 
 ## Glossary
 
@@ -52,6 +54,10 @@ updated: "2026-12-01"
 | 語 | 既存実装が抽出し、大文字・小文字の差を正規化する集計単位。自然言語の形態素と同じとは限らない。 |
 | 頻度結果 | 語とその出現件数の組。 |
 | 上位結果 | 頻度結果のうち、件数順に選ばれた指定件数以内の組。 |
+| 版表示 | 実行対象のwordfreqの版を示す表示。詳細は変更要求PRDの用語と規則に従う。 |
+| ヘルプ案内 | コマンドラインの選択肢と用途を知らせる説明。 |
+| 除外ファイル | 集計から除く語を記載し、入力ファイルとは別に指定するファイル。 |
+| 除外単語 | 除外ファイルで指定し、既存集計と同じ正規化で照合して頻度結果から除く語。詳細な照合規則は除外機能の変更要求PRDと下位仕様に従う。 |
 
 ## Features and requirements
 
@@ -63,6 +69,15 @@ updated: "2026-12-01"
 | FR-2 | 語の頻度集計 | 取得したテキストから語ごとの出現件数を得られる。空ファイルなどで語が0件なら頻度結果は空となる。空結果の出力は FR-4 のepicへ引き継ぐ。 | `wordfreq/tokenizer.py`、`wordfreq/aggregator.py` |
 | FR-3 | 上位結果の選択 | 件数に基づく上位結果を指定件数以内で得られる。既存実装の既定は10件。0以下の指定、語の種類数を超える指定、同じ件数の語の順序は、この能力に対応するepicで現状を確認し要求化する。 | `wordfreq/aggregator.py`、`wordfreq/__main__.py` |
 | FR-4 | 結果の出力 | 上位結果をテキスト形式またはJSON形式で受け取れる。既存実装の既定はテキスト形式。対応外の形式指定と空結果の出力は、この能力に対応するepicで現状を確認し要求化する。 | `wordfreq/formatters.py`、`wordfreq/__main__.py` |
+| FR-5 | 版の確認 | 集計用の入力ファイルなしで、実行対象のwordfreqの版を確認できる。 | `wordfreq/__main__.py`、`wordfreq/versioning.py`、変更要求PRDのFeatures and requirements節「版表示」 |
+| FR-6 | 版確認方法の案内 | ヘルプから版を確認する選択肢とその用途を知れる。 | `wordfreq/__main__.py`、変更要求PRDのFeatures and requirements節「ヘルプ」 |
+| FR-7 | ファイルによる単語除外 | 除外ファイルを指定し、除外単語を含まない頻度結果を得られる。 | `wordfreq/__main__.py`、`wordfreq/sources.py`、`wordfreq/tokenizer.py`、`wordfreq/aggregator.py`、除外機能の変更要求PRDのFeatures and requirements節「除外ファイル指定」 |
+| FR-8 | 除外指定方法のヘルプ案内 | ヘルプから除外ファイルの用途と指定方法を確認できる。 | `wordfreq/__main__.py`、除外機能の変更要求PRDのFeatures and requirements節「ヘルプ」 |
+| FR-9 | 除外機能の使い方案内 | READMEの使い方から除外ファイルの利用方法を確認できる。 | `README.md`、除外機能の変更要求PRDのFeatures and requirements節「README」 |
+
+この表の「変更要求PRD」は `_bmad-output/initiative-r-99801ac1/prd/prd-r-99801ac1.md` を指す。新しい製品能力番号は既存番号を維持して追加したもので、参照先の要求番号を置き換えない。版の表示値・一致基準・併用時の優先は同PRDのRules節を参照し、ここで再定義しない。引数の境界条件、失敗時の扱い、取得方式は同変更の仕様・設計に残す。
+
+「除外機能の変更要求PRD」は `_bmad-output/initiative-r-f410a419/prd/prd-r-f410a419.md` を指す。除外ファイルの行規則・正規化・不存在時の扱いは同PRDのRules節、その他の境界条件は同PRDのReview handoff節と `openspec/specs/word-exclusion/spec.md` を参照し、この能力一覧では再定義しない。FR-7〜FR-9の存在は、案内文意の人間受容やフェーズ受入完了を意味しない。
 
 ## Rules
 
@@ -78,7 +93,7 @@ updated: "2026-12-01"
 
 ## MVP scope
 
-今回の対象は FR-1、FR-2、FR-3、FR-4 の現状記録と、受入試験用途の検証方針の共有。新規MVPのリリース計画ではない。既存能力の削減や優先順位付けは行わない。
+今回の対象は FR-1〜FR-9 の現状記録と、受入試験用途の検証方針の共有。新規MVPのリリース計画ではない。既存能力の削減や優先順位付けは行わない。
 
 実利用向けの企画・初期リリース範囲・時期・優先順位の決定は今回の対象外。このPRDを根拠にリリースを約束しない。
 
@@ -86,7 +101,11 @@ updated: "2026-12-01"
 
 今回の文書の検査は、作業場所で `hermes argonauts line check` を実行し、`.argonauts-line/conditions.txt` の番号、frontmatter、未決表、変更範囲などの条件に合格すること。文書検査の合格と、既存能力の動作検証の合格は区別する。
 
-成功判断の方針は、受入試験用途として既存能力を検証すること（OQ-3の回答）。対象は FR-1〜FR-4 とし、RULE-3に従って対応するepicで受入条件を具体化する。このPRDの確定だけで動作検証済みとは扱わず、コードを変更しないというChange boundaryも維持する。実利用の成果指標、現状値・目標値・評価時期や、それと対になる悪化させない指標の設定は今回の対象外。
+成功判断の方針は、受入試験用途として既存能力を検証すること（OQ-3の回答）。既存の FR-1〜FR-4 はRULE-3に従って対応するepicで受入条件を具体化する。追加の FR-5、FR-6 は変更要求PRDのSuccess metrics節を参照し、版表示の達成と既存機能の維持を併せて確認する。このPRDの確定だけで動作検証済みとは扱わず、コードを変更しないというChange boundaryも維持する。実利用の成果指標、現状値・目標値・評価時期や、それと対になる悪化させない指標の設定は今回の対象外。
+
+参照したフェーズ04再検証報告（`.planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-VERIFICATION.md`）では機能・記録の26/26項目を確認した一方、最終判定は `human_needed`。要求分類2件と保証範囲・Windows証拠の扱い2件は、人の明示判断待ちとして残っている。この更新はその受容を代行せず、機能の存在と受入完了を区別する。未承認のPython/OS対応や公開配布保証を加えず、POSIX上のCRLF再現をnative Windows実測と扱わない。
+
+FR-7〜FR-9の成功判定と、除外指定のない既存利用を悪化させない指標は、除外機能の変更要求PRDのSuccess metrics節を参照する。実装後の `.planning/phases/05-r-f410a419-wordfreq-exclude-file-file-1-1-file/05-VERIFICATION.md` は、独立全609試験の合格と13/15項目の確認を報告し、最終判定は `human_needed` としている。案内文意の確認2件、要求分類3件、禁止事項の確認2件は `05-UAT.md` に全7件pendingで残る。これらはPhase 04の既存4件とは別であり、この更新ではいずれも受容・解除しない。試験件数は参照報告の記録であって、本工程の再実行結果ではない。
 
 ## Change boundary
 

@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
+import stat
 import subprocess
 import sys
 import tomllib
@@ -17,6 +19,872 @@ def run_cli(*args):
         [sys.executable, "-m", "wordfreq", *map(str, args)],
         cwd=ROOT, capture_output=True, text=True, timeout=10,
     )
+
+
+def run_cli_bytes(*args, cwd=ROOT, env=None):
+    return subprocess.run(
+        [sys.executable, "-m", "wordfreq", *map(str, args)],
+        cwd=cwd, env=env, capture_output=True, timeout=10,
+    )
+
+
+@pytest.mark.parametrize("data", [b"\xef", b"\xef\xbb"])
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_exclude_incomplete_bom_is_decode_error(tmp_path, data, output_format):
+    path = tmp_path / "input.txt"
+    exclusion = tmp_path / "exclude.txt"
+    path.write_bytes(b"apple pear")
+    exclusion.write_bytes(data)
+    result = run_cli_bytes(path, "--exclude", exclusion, "--format", output_format)
+    assert result.returncode == 2
+    assert result.stdout == b""
+    assert b"exclusion file" in result.stderr
+    assert os.fsencode(exclusion) in result.stderr
+    assert b"decode" in result.stderr
+    assert b"Traceback" not in result.stderr
+    assert exclusion.read_bytes() == data
+    assert path.read_bytes() == b"apple pear"
+
+
+@pytest.mark.parametrize("output_format,expected", [
+    ("text", b"2\tb\n1\tc\n"),
+    ("json", b'[{"word": "b", "count": 2}, {"word": "c", "count": 1}]\n'),
+])
+def test_exclude_tracer_outputs(tmp_path, output_format, expected):
+    path = tmp_path / "input.txt"
+    exclusion = tmp_path / "exclude.txt"
+    path.write_bytes(b"a a b b c")
+    exclusion.write_bytes(b"a\n")
+    result = run_cli_bytes(path, "--exclude", exclusion, "--top", "2",
+                           "--format", output_format)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == b"a a b b c"
+    assert exclusion.read_bytes() == b"a\n"
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("text,exclusion,top,pairs", [
+    pytest.param("apple pear", " Apple \n \t\n # comment\n", None,
+                 [("pear", 1)], id="lf"),
+    pytest.param("apple pear", " Apple \r\n \t\r\n # comment\r\n", None,
+                 [("pear", 1)], id="crlf"),
+    pytest.param("Apple apple pear", "", None, [("apple", 2), ("pear", 1)], id="empty"),
+    pytest.param("Apple apple pear", "\n \t\n # comment\n", None,
+                 [("apple", 2), ("pear", 1)], id="comments-only"),
+    pytest.param("apple pear", "\u3000Apple\u00a0\n", None, [("pear", 1)], id="unicode-strip"),
+    pytest.param("apple pear", "\ufeff\u3000Apple\u00a0\n", None,
+                 [("pear", 1)], id="bom-unicode-strip"),
+    pytest.param("apple pear", "apple\rpear\n", None,
+                 [("apple", 1), ("pear", 1)], id="interior-cr"),
+    pytest.param("apple pear", "apple\u2028pear\n", None,
+                 [("apple", 1), ("pear", 1)], id="interior-ls"),
+    pytest.param("apple pear", "apple\u0085pear\n", None,
+                 [("apple", 1), ("pear", 1)], id="interior-nel"),
+    pytest.param("apple pear", "\rApple\r\n", None, [("pear", 1)], id="edge-cr"),
+    pytest.param("apple pear", "\u2028Apple\u2028\n", None, [("pear", 1)], id="edge-ls"),
+    pytest.param("apple pear", "\u0085Apple\u0085\n", None, [("pear", 1)], id="edge-nel"),
+    pytest.param("apple pear", "pear\n\ufeffApple\n", None, [("apple", 1)], id="interior-bom"),
+    pytest.param("apple pear", "\ufeff\ufeffApple\n", None,
+                 [("apple", 1), ("pear", 1)], id="residual-bom"),
+    pytest.param("don't e-mail two words apple", "don't\ne-mail\ntwo words\napple # memo\n",
+                 None, [("apple", 1), ("don", 1), ("e", 1), ("mail", 1), ("t", 1),
+                        ("two", 1), ("words", 1)], id="whole-lines"),
+    pytest.param("Apple APPLE Straße STRASSE pear", "apple\nSTRASSE\nAPPLE\n", None,
+                 [("pear", 1)], id="casefold-duplicates"),
+    pytest.param("apple pineapple pear", "apple\np.*\n", None,
+                 [("pear", 1), ("pineapple", 1)], id="literal-pattern"),
+    pytest.param("café", "cafe\u0301\n", None, [("café", 1)], id="nfc-input-nfd-exclusion"),
+    pytest.param("a a a b b c d", "a\n", 2, [("b", 2), ("c", 1)], id="top-after-exclusion"),
+    pytest.param("a a b b c", "a\n", 2, [("b", 2), ("c", 1)], id="both-format-oracle"),
+    pytest.param("Apple apple Straße STRASSE", "apple\nstrasse\n", None, [], id="all-excluded"),
+    pytest.param("z z a b c d e f g h i j k l", "z\n", None,
+                 [("a", 1), ("b", 1), ("c", 1), ("d", 1), ("e", 1), ("f", 1),
+                  ("g", 1), ("h", 1), ("i", 1), ("j", 1)], id="default-ten-tied-order"),
+])
+def test_exclude_semantic_matrix(tmp_path, output_format, text, exclusion, top, pairs):
+    path = tmp_path / "input.txt"
+    excluded_path = tmp_path / "exclude.txt"
+    input_bytes = text.encode("utf-8")
+    exclusion_bytes = exclusion.encode("utf-8")
+    path.write_bytes(input_bytes)
+    excluded_path.write_bytes(exclusion_bytes)
+    options = ["--format", output_format]
+    if top is not None:
+        options.extend(["--top", str(top)])
+    result = run_cli_bytes(path, "--exclude", excluded_path, *options)
+    # Independent fixed pair oracles above; never call the production formatter.
+    expected = ("".join(f"{count}\t{word}\n" for word, count in pairs)
+                if output_format == "text" else
+                json.dumps([{"word": word, "count": count} for word, count in pairs],
+                           ensure_ascii=True) + "\n")
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected.encode("utf-8"), b"")
+    if exclusion in ("", "\n \t\n # comment\n"):
+        baseline = run_cli_bytes(path, *options)
+        assert (baseline.returncode, baseline.stdout, baseline.stderr) == (
+            result.returncode, result.stdout, result.stderr
+        )
+    assert path.read_bytes() == input_bytes
+    assert excluded_path.read_bytes() == exclusion_bytes
+
+
+def test_version_source_tracer():
+    result = run_cli_bytes("--version")
+    assert result.stdout == b"wordfreq 0.1.0\n"
+    assert result.stderr == b""
+    assert result.returncode == 0
+
+
+@pytest.mark.parametrize("kind", [
+    "regular", "symlink", "broken", "directory", "fifo", "device", "socket",
+])
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_exclude_acquisition_matrix(tmp_path, monkeypatch, capsysbinary, kind, output_format):
+    path = tmp_path / "input.txt"
+    exclusion = tmp_path / "exclude.txt"
+    input_data, exclusion_data = b"apple apple pear", b"\xef\xbb\xbfAPPLE\r\n"
+    path.write_bytes(input_data)
+    exclusion.write_bytes(exclusion_data)
+    target = exclusion
+    sock = None
+    if kind == "symlink":
+        target = tmp_path / "link"
+        target.symlink_to(exclusion)
+    elif kind == "broken":
+        target = tmp_path / "broken"
+        target.symlink_to(tmp_path / "absent")
+    elif kind == "directory":
+        target = tmp_path
+    elif kind == "fifo":
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("os.mkfifo unavailable; source mock-fifo remains covered")
+        target = tmp_path / "fifo"
+        os.mkfifo(target)
+    elif kind == "device":
+        target = Path("/dev/zero")
+        if not target.exists() or not stat.S_ISCHR(target.stat().st_mode):
+            pytest.skip("/dev/zero character device unavailable; source mock-char remains covered")
+    elif kind == "socket":
+        if not hasattr(socket, "AF_UNIX"):
+            pytest.skip("Unix sockets unavailable; source mock-socket remains covered")
+        target = tmp_path / "socket"
+        sock = socket.socket(socket.AF_UNIX)
+        with monkeypatch.context() as patcher:
+            patcher.chdir(tmp_path)
+            sock.bind(target.name)
+    try:
+        args = [str(path), "--exclude", str(target), "--format", output_format]
+        if kind == "fifo":
+            process = subprocess.Popen([sys.executable, "-m", "wordfreq", *args],
+                                       cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                stdout, stderr = process.communicate(timeout=3)
+                result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=3)
+        else:
+            result = run_cli_bytes(*args)
+        if kind in ("regular", "symlink"):
+            expected = (b"1\tpear\n" if output_format == "text" else
+                        b'[{"word": "pear", "count": 1}]\n')
+            assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+        else:
+            assert result.returncode == 2
+            assert result.stdout == b""
+            assert b"exclusion file" in result.stderr
+            assert os.fsencode(target) in result.stderr
+            reason = b"No such file" if kind == "broken" else b"not a regular file"
+            assert reason in result.stderr
+            assert b"Traceback" not in result.stderr
+            from wordfreq import __main__ as cli
+
+            downstream = []
+
+            def forbidden(*args, **kwargs):
+                downstream.append(True)
+                raise AssertionError("special exclusion failure must stop before input/pipeline")
+
+            with monkeypatch.context() as patcher:
+                patcher.setattr(cli.FileSource, "read_text", forbidden)
+                for name in ("iter_exclusion_words", "iter_tokens", "count_words", "top_words",
+                             "format_text", "format_json"):
+                    patcher.setattr(cli, name, forbidden)
+                with pytest.raises(SystemExit) as caught:
+                    cli.main(args)
+            captured = capsysbinary.readouterr()
+            assert (caught.value.code, captured.out, captured.err) == (
+                2, b"", result.stderr
+            )
+            assert downstream == []
+        assert path.read_bytes() == input_data
+        assert exclusion.read_bytes() == exclusion_data
+    finally:
+        if sock is not None:
+            sock.close()
+        if kind in ("fifo", "socket"):
+            target.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("case", [
+    "exclude-missing", "directory", "permission-real", "permission-injected", "decode",
+    "both-missing", "same-path", "same-path-without-exclude", "input-missing", "top-zero",
+    "success-order",
+])
+def test_exclude_failure_order(tmp_path, monkeypatch, capsysbinary, case):
+    from wordfreq import __main__ as cli, sources
+
+    path = tmp_path / "input.txt"
+    exclusion = tmp_path / "exclude.txt"
+    input_data, exclusion_data = b"apple apple pear", b"apple\n"
+    path.write_bytes(input_data)
+    exclusion.write_bytes(exclusion_data)
+    expected_code, reason = 2, b"No such file"
+    if case == "exclude-missing":
+        exclusion.unlink()
+    elif case == "directory":
+        exclusion.unlink()
+        exclusion.mkdir()
+        reason = b"not a regular file"
+    elif case == "permission-real":
+        exclusion.chmod(0)
+        reason = b"Permission denied"
+    elif case == "permission-injected":
+        reason = b"injected permission denied"
+    elif case == "decode":
+        exclusion_data = b"\xff"
+        exclusion.write_bytes(exclusion_data)
+        reason = b"decode"
+    elif case == "both-missing":
+        path.unlink()
+        exclusion.unlink()
+    elif case in ("same-path", "same-path-without-exclude"):
+        path.unlink()
+        exclusion = path
+        if case == "same-path-without-exclude":
+            expected_code = 1
+    elif case == "input-missing":
+        path.unlink()
+        expected_code = 1
+    elif case == "top-zero":
+        exclusion.unlink()
+        reason = b"--top must be >= 1"
+    else:
+        expected_code, reason = 0, b""
+    args = [str(path)]
+    if case != "same-path-without-exclude":
+        args.extend(["--exclude", str(exclusion)])
+    if case == "top-zero":
+        args.extend(["--top", "0"])
+    calls, downstream, filesystem_calls = [], [], []
+    original_exclusion, original_input = cli.ExclusionFileSource.read_text, cli.FileSource.read_text
+
+    def read_exclusion(source):
+        assert calls == []
+        calls.append("exclude")
+        return original_exclusion(source)
+
+    def read_input(source):
+        assert calls == ([] if case == "same-path-without-exclude" else ["exclude"])
+        calls.append("input")
+        return original_input(source)
+
+    def forbidden_pipeline(*args, **kwargs):
+        downstream.append(True)
+        raise AssertionError("failed acquisition must not tokenize/count/format/output")
+
+    def forbidden_io(*args, **kwargs):
+        filesystem_calls.append(True)
+        raise AssertionError("top validation must precede stat/open")
+
+    original_stat, original_open = sources.os.stat, sources.os.open
+
+    def guarded_stat(name, *args, **kwargs):
+        if os.fspath(name) in (str(path), str(exclusion)):
+            return forbidden_io(name, *args, **kwargs)
+        return original_stat(name, *args, **kwargs)
+
+    def guarded_open(name, *args, **kwargs):
+        if os.fspath(name) in (str(path), str(exclusion)):
+            return forbidden_io(name, *args, **kwargs)
+        return original_open(name, *args, **kwargs)
+
+    def denied_open(*args, **kwargs):
+        raise PermissionError("injected permission denied")
+
+    def assert_result(code, stdout, stderr):
+        assert code == expected_code
+        if expected_code == 0:
+            assert (stdout, stderr) == (b"1\tpear\n", b"")
+            return
+        assert stdout == b""
+        assert b"Traceback" not in stderr
+        assert reason in stderr
+        assert b"apple apple pear" not in stderr
+        if case == "top-zero":
+            assert b"exclusion file" not in stderr
+        else:
+            target = path if expected_code == 1 else exclusion
+            assert os.fsencode(target) in stderr
+            assert (b"exclusion file" in stderr) == (expected_code == 2)
+            if case == "both-missing":
+                assert os.fsencode(path) not in stderr
+
+    try:
+        if case == "permission-real" and os.access(exclusion, os.R_OK):
+            pytest.skip("current user bypasses chmod denial; injected permission path is separate")
+        if case == "permission-injected":
+            code = '''
+import sys
+from wordfreq import sources, __main__ as cli
+def denied(*args, **kwargs):
+    raise PermissionError("injected permission denied")
+sources.os.open = denied
+cli.main(sys.argv[1:])
+'''
+            result = subprocess.run([sys.executable, "-c", code, *args], cwd=ROOT,
+                                    capture_output=True, timeout=10)
+        else:
+            result = run_cli_bytes(*args)
+        assert_result(result.returncode, result.stdout, result.stderr)
+        # Real source methods remain active: only observe boundaries and forbid
+        # reaching input/pure stages after errors. This also verifies actual order.
+        with monkeypatch.context() as patcher:
+            patcher.setattr(cli.ExclusionFileSource, "read_text", read_exclusion)
+            patcher.setattr(cli.FileSource, "read_text", read_input)
+            if expected_code != 0:
+                for name in ("iter_tokens", "count_words", "top_words", "format_text", "format_json"):
+                    patcher.setattr(cli, name, forbidden_pipeline)
+            if expected_code == 2 and case != "top-zero":
+                patcher.setattr(cli, "iter_exclusion_words", forbidden_pipeline)
+            if case == "top-zero":
+                patcher.setattr(sources.os, "stat", guarded_stat)
+                patcher.setattr(sources.os, "open", guarded_open)
+                patcher.setattr(sources, "open", forbidden_io, raising=False)
+            elif case == "permission-injected":
+                patcher.setattr(sources.os, "open", denied_open)
+            with pytest.raises(SystemExit) as caught:
+                cli.main(args)
+        captured = capsysbinary.readouterr()
+        assert_result(caught.value.code, captured.out, captured.err)
+        expected_calls = ([] if case == "top-zero" else ["input"]
+                          if case == "same-path-without-exclude" else ["exclude", "input"]
+                          if case in ("input-missing", "success-order") else ["exclude"])
+        assert calls == expected_calls
+        assert downstream == []
+        assert filesystem_calls == []
+    finally:
+        if case == "permission-real":
+            exclusion.chmod(0o600)
+    if path.is_file():
+        assert path.read_bytes() == input_data
+    if exclusion.is_file():
+        assert exclusion.read_bytes() == exclusion_data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("case", [
+    "missing-first", "fifo-first", "decode-first", "valid-first", "empty-first",
+    "dash", "hyphen", "missing-value", "option-value", "empty-equals", "empty-value",
+])
+def test_exclude_arguments_matrix(tmp_path, monkeypatch, capsysbinary, case, output_format):
+    import builtins
+    from wordfreq import __main__ as cli, sources
+
+    path, last, previous = tmp_path / "input.txt", tmp_path / "last.txt", tmp_path / "previous"
+    path.write_bytes(b"apple apple pear")
+    last.write_bytes(b"APPLE\n")
+    snapshots = {path: b"apple apple pear", last: b"APPLE\n"}
+    options = ["--exclude", str(last)]
+    if case.endswith("-first"):
+        if case == "fifo-first":
+            os.mkfifo(previous)
+        elif case == "decode-first":
+            previous.write_bytes(b"\xff")
+            snapshots[previous] = b"\xff"
+        elif case == "valid-first":
+            previous.write_bytes(b"pear\n")
+            snapshots[previous] = b"pear\n"
+        options = ["--exclude", "" if case == "empty-first" else str(previous), *options]
+    elif case in ("dash", "hyphen"):
+        last = tmp_path / ("-" if case == "dash" else "-x.txt")
+        last.write_bytes(b"APPLE\n")
+        snapshots[last] = b"APPLE\n"
+        options = ["--exclude", "-"] if case == "dash" else ["--exclude=-x.txt"]
+    else:
+        options = {"missing-value": ["--exclude"], "option-value": ["--exclude", "--top", "2"],
+                   "empty-equals": ["--exclude="], "empty-value": ["--exclude", ""]}[case]
+    invalid = case in ("missing-value", "option-value", "empty-equals", "empty-value")
+    # Put the incomplete option last rather than accidentally supplying --format as its value.
+    args = [str(path), "--format", output_format, *options]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    process = subprocess.Popen([sys.executable, "-m", "wordfreq", *args], cwd=tmp_path,
+                               env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE)
+    try:
+        # Keep stdin open while waiting: a mistaken stdin read would block and fail.
+        process.wait(timeout=3)
+        stdout, stderr = process.communicate(timeout=3)
+        result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.communicate(timeout=3)
+    calls, forbidden_calls = [], []
+    original_stat, original_os_open, original_open = sources.os.stat, sources.os.open, builtins.open
+    original_exclusion, original_input = cli.ExclusionFileSource.read_text, cli.FileSource.read_text
+
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError("unselected file/invalid argv/stdin must not be acquired")
+
+    def guard(function):
+        def observed(name, *args, **kwargs):
+            if not isinstance(name, int):
+                target = os.fspath(name)
+                if target in (str(previous), "") or invalid and target in (str(path), str(last)):
+                    return forbidden(name, *args, **kwargs)
+            return function(name, *args, **kwargs)
+        return observed
+
+    def read_exclusion(source):
+        assert not invalid
+        assert source._path == (last.name if case in ("dash", "hyphen") else str(last))
+        calls.append("exclude")
+        return original_exclusion(source)
+
+    def read_input(source):
+        assert not invalid
+        assert calls == ["exclude"]
+        calls.append("input")
+        return original_input(source)
+
+    class UnreadStdin:
+        read = readline = readlines = forbidden
+
+    with monkeypatch.context() as patcher:
+        patcher.chdir(tmp_path)
+        patcher.setattr(sys, "stdin", UnreadStdin())
+        patcher.setattr(sources.os, "stat", guard(original_stat))
+        patcher.setattr(sources.os, "open", guard(original_os_open))
+        patcher.setattr(sources, "open", guard(original_open), raising=False)
+        patcher.setattr(cli.ExclusionFileSource, "read_text", forbidden if invalid else read_exclusion)
+        patcher.setattr(cli.FileSource, "read_text", forbidden if invalid else read_input)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (
+        result.returncode, result.stdout, result.stderr
+    )
+    if invalid:
+        assert result.returncode == 2
+        assert result.stdout == b""
+        assert b"wordfreq: error:" in result.stderr
+        assert b"--exclude" in result.stderr
+        assert b"Traceback" not in result.stderr
+        assert calls == []
+    else:
+        expected = b"1\tpear\n" if output_format == "text" else b'[{"word": "pear", "count": 1}]\n'
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+        assert calls == ["exclude", "input"]
+    assert forbidden_calls == []
+    for target, data in snapshots.items():
+        assert target.read_bytes() == data
+    if case == "fifo-first":
+        previous.unlink()
+
+
+@pytest.mark.parametrize("args,code", [
+    (["--help"], 0), (["-h"], 0),
+    (["--exclude", "missing.txt", "--help"], 0),
+    (["missing-input", "--exclude", "missing.txt", "--help"], 0),
+    (["--exclude=", "--help"], 0),
+    (["--exclude", "--help"], 2),
+    (["missing-input", "--exclude", "--help"], 2),
+])
+def test_exclude_help_contract(monkeypatch, capsysbinary, args, code):
+    from wordfreq import __main__ as cli, sources
+
+    result = run_cli_bytes(*args)
+    calls = []
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("help and FILE shortage must not acquire either file")
+
+    original_stat = sources.os.stat
+
+    def guarded_stat(name, *args, **kwargs):
+        if os.fspath(name) in ("missing.txt", "missing-input", ""):
+            return forbidden(name, *args, **kwargs)
+        return original_stat(name, *args, **kwargs)
+
+    with monkeypatch.context() as patcher:
+        for source in (cli.FileSource, cli.ExclusionFileSource):
+            patcher.setattr(source, "read_text", forbidden)
+        # argparse/gettext may stat locale catalogues; prohibit target acquisition,
+        # not the parser's unrelated locale discovery.
+        patcher.setattr(sources.os, "stat", guarded_stat)
+        patcher.setattr(sources.os, "open", forbidden)
+        patcher.setattr(sources, "open", forbidden, raising=False)
+        patcher.setattr(cli, "resolve_version", forbidden)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (
+        result.returncode, result.stdout, result.stderr
+    )
+    assert result.returncode == code
+    assert calls == []
+    if code == 0:
+        assert result.stderr == b""
+        text = " ".join(result.stdout.decode().split())
+        for phrase in ("--exclude FILE", "exclude matching words", "UTF-8", "one entry per line",
+                       "blank lines", "comments starting with #", "Unicode surrounding whitespace",
+                       "whole entries by casefold exact match", "Omitted: no exclusions",
+                       "Repeated: last FILE only", "--version"):
+            assert phrase in text
+    else:
+        assert result.stdout == b""
+        assert b"--exclude: expected one argument" in result.stderr
+        assert b"Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("companion", [
+    ["--exclude", "missing.txt"], ["--exclude"], ["--exclude="], ["--exclude", ""],
+    ["missing-input", "--exclude", "input.fifo", "--top", "0"],
+    ["--exclude", "--help"], ["--exclude", "first", "--exclude", "last"],
+])
+@pytest.mark.parametrize("version_first", [True, False])
+def test_exclude_version_compatibility(monkeypatch, capsysbinary, companion, version_first):
+    from wordfreq import __main__ as cli
+
+    args = ["--version", *companion] if version_first else [*companion, "--version"]
+    result = run_cli_bytes(*args)
+    calls = []
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("version must bypass exclusion construction/read and parser")
+
+    with monkeypatch.context() as patcher:
+        for source in (cli.ExclusionFileSource, cli.FileSource):
+            patcher.setattr(source, "read_text", forbidden)
+        for name in ("ExclusionFileSource", "FileSource", "build_parser", "iter_exclusion_words",
+                     "iter_tokens", "count_words", "top_words", "format_text", "format_json"):
+            patcher.setattr(cli, name, forbidden)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (0, b"wordfreq 0.1.0\n", b"")
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"wordfreq 0.1.0\n", b"")
+    assert calls == []
+
+
+# Every incomplete long spelling, plus unsupported valued/short spellings.
+VERSION_NONEXACT = ["--v", "--ve", "--ver", "--vers", "--versi", "--versio",
+                    "--version=xyz", "--version=", "-V"]
+VERSION_COMPANIONS = [
+    ["--help"], ["-h"], ["input.txt", "--top", "2", "--format", "json"],
+    ["--top", "abc"], ["--top", "0"], ["--format", "xml"],
+    ["--top"], ["--format"], ["--unknown"], ["a", "b"],
+    *[[token] for token in VERSION_NONEXACT],
+]
+
+
+@pytest.mark.parametrize("companion", VERSION_COMPANIONS)
+@pytest.mark.parametrize("version_first", [True, False])
+def test_version_precedes_all_other_arguments(tmp_path, companion, version_first):
+    (tmp_path / "input.txt").write_text("apple apple bee", encoding="utf-8")
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    args = ["--version", *companion] if version_first else [*companion, "--version"]
+    result = run_cli_bytes(*args, cwd=tmp_path, env=env)
+    assert result.stdout == b"wordfreq 0.1.0\n"
+    assert result.stderr == b""
+    assert result.returncode == 0
+
+
+@pytest.mark.parametrize("token", VERSION_NONEXACT)
+@pytest.mark.parametrize("with_filename", [False, True])
+def test_version_nonexact_is_usage_error(tmp_path, token, with_filename):
+    path = tmp_path / "input.txt"
+    path.write_text("apple", encoding="utf-8")
+    args = [str(path), token] if with_filename else [token]
+    result = run_cli_bytes(*args)
+    assert result.stdout == b""
+    assert b"wordfreq: error:" in result.stderr
+    assert b"Traceback" not in result.stderr
+    assert result.returncode == 2
+
+
+@pytest.mark.parametrize("args", [
+    ["--version", "--version"], ["--version", "--", "--help"],
+    ["--version", "--", "--version"],
+])
+def test_version_duplicate_and_before_terminator(args):
+    result = run_cli_bytes(*args)
+    assert result.stdout == b"wordfreq 0.1.0\n"
+    assert result.stderr == b""
+    assert result.returncode == 0
+
+
+@pytest.mark.parametrize("suffix", [["--version"], ["--", "--version"]])
+def test_version_after_first_terminator_is_filename(tmp_path, suffix):
+    path = tmp_path / "--version"
+    path.write_text("Apple apple bee", encoding="utf-8")
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    result = run_cli_bytes("--", *suffix, cwd=tmp_path, env=env)
+    assert result.stdout == (b"2\tapple\n1\tbee\n" if len(suffix) == 1 else b"")
+    assert result.returncode == (0 if len(suffix) == 1 else 2)
+    if len(suffix) == 1:
+        assert result.stderr == b""
+    else:
+        assert b"wordfreq: error:" in result.stderr
+    assert path.read_text(encoding="utf-8") == "Apple apple bee"
+
+
+@pytest.mark.parametrize("kind", ["missing", "unreadable", "directory"])
+@pytest.mark.parametrize("version_first", [True, False])
+def test_version_does_not_acquire_real_input(tmp_path, kind, version_first):
+    path = tmp_path / kind
+    if kind == "unreadable":
+        path.write_text("secret", encoding="utf-8")
+        path.chmod(0)
+    elif kind == "directory":
+        path.mkdir()
+    try:
+        args = ["--version", path] if version_first else [path, "--version"]
+        result = run_cli_bytes(*args)
+        assert result.stdout == b"wordfreq 0.1.0\n"
+        assert result.stderr == b""
+        assert result.returncode == 0
+    finally:
+        if kind == "unreadable":
+            path.chmod(0o600)
+
+
+@pytest.mark.parametrize("version_first", [True, False])
+def test_version_fifo_never_waits_for_writer(tmp_path, version_first):
+    fifo = tmp_path / "input.fifo"
+    os.mkfifo(fifo)
+    args = ["--version", str(fifo)] if version_first else [str(fifo), "--version"]
+    process = subprocess.Popen([sys.executable, "-m", "wordfreq", *args],
+                               cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        stdout, stderr = process.communicate(timeout=3)
+        assert stdout == b"wordfreq 0.1.0\n"
+        assert stderr == b""
+        assert process.returncode == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=3)
+        fifo.unlink()
+
+
+@pytest.mark.parametrize("companion", VERSION_COMPANIONS)
+@pytest.mark.parametrize("version_first", [True, False])
+def test_version_bypasses_parser_input_and_pipeline(monkeypatch, capsysbinary,
+                                                       companion, version_first):
+    from wordfreq import __main__ as cli
+
+    calls = []
+
+    def forbidden(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise AssertionError("version must not construct parser, acquire input, or aggregate")
+
+    monkeypatch.setattr(cli.FileSource, "read_text", forbidden)
+    for name in ["FileSource", "build_parser", "iter_tokens", "count_words", "top_words",
+                 "format_text", "format_json"]:
+        monkeypatch.setattr(cli, name, forbidden)
+    versions = []
+
+    def resolve():
+        versions.append(True)
+        return "0.1.0"
+
+    monkeypatch.setattr(cli, "resolve_version", resolve)
+    args = ["--version", *companion] if version_first else [*companion, "--version"]
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert captured.out == b"wordfreq 0.1.0\n"
+    assert captured.err == b""
+    assert caught.value.code == 0
+    assert calls == []
+    assert versions == [True]
+
+
+@pytest.mark.parametrize("boundary", ["construction", "read_text"])
+def test_version_input_permission_error_injection(monkeypatch, capsysbinary, boundary):
+    from wordfreq import __main__ as cli
+
+    calls = []
+
+    def denied(*args, **kwargs):
+        calls.append(True)
+        raise PermissionError("input permission denied")
+
+    if boundary == "construction":
+        monkeypatch.setattr(cli, "FileSource", denied)
+    else:
+        monkeypatch.setattr(cli.FileSource, "read_text", denied)
+    monkeypatch.setattr(cli, "resolve_version", lambda: "0.1.0")
+    with pytest.raises(SystemExit) as caught:
+        cli.main(["unreadable", "--version"])
+    captured = capsysbinary.readouterr()
+    assert captured.out == b"wordfreq 0.1.0\n"
+    assert captured.err == b""
+    assert caught.value.code == 0
+    assert calls == []
+
+
+def test_version_input_and_parser_prohibition_in_bounded_child():
+    code = '''
+import sys
+from wordfreq import __main__ as cli
+
+def forbidden(*args, **kwargs):
+    raise AssertionError("forbidden version side effect")
+
+cli.FileSource.read_text = forbidden
+for name in ("FileSource", "build_parser", "iter_tokens", "count_words", "top_words",
+             "format_text", "format_json"):
+    setattr(cli, name, forbidden)
+cli.resolve_version = lambda: "0.1.0"
+cli.main(sys.argv[1:])
+'''
+    for args in (["--version", "input.fifo", "--top", "abc", "-h"],
+                 ["input.fifo", "--top", "abc", "-h", "--version"]):
+        result = subprocess.run([sys.executable, "-c", code, *args], cwd=ROOT,
+                                capture_output=True, timeout=10)
+        assert result.stdout == b"wordfreq 0.1.0\n"
+        assert result.stderr == b""
+        assert result.returncode == 0
+
+
+def test_explicit_empty_argv_does_not_reuse_sys_version(monkeypatch, capsys):
+    from wordfreq import __main__ as cli
+
+    def forbidden():
+        raise AssertionError("empty argv must not acquire version")
+
+    monkeypatch.setattr(sys, "argv", ["wordfreq", "--version"])
+    monkeypatch.setattr(cli, "resolve_version", forbidden)
+    with pytest.raises(SystemExit) as caught:
+        cli.main([])
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "filename" in captured.err
+    assert caught.value.code == 2
+
+
+@pytest.mark.parametrize("option", ["--help", "-h"])
+def test_help_documents_version_and_existing_options(option):
+    result = run_cli_bytes(option)
+    assert result.stderr == b""
+    assert result.returncode == 0
+    help_text = result.stdout.decode("utf-8").lower()
+    for name in ["filename", "--top", "--format", "--version"]:
+        assert name in help_text
+    version_description = help_text[help_text.rfind("--version"):]
+    assert "version" in version_description
+    assert "exit" in version_description
+    assert "show" in version_description or "display" in version_description
+
+
+def test_build_parser_does_not_acquire_version(monkeypatch):
+    from wordfreq import __main__ as cli
+
+    def forbidden():
+        raise AssertionError("parser construction must not acquire version")
+
+    monkeypatch.setattr(cli, "resolve_version", forbidden)
+    parser = cli.build_parser()
+    assert "--version" in parser.format_help()
+    assert parser.allow_abbrev is True
+
+
+@pytest.mark.parametrize("args,expected", [
+    (["--help"], None), (["-h"], None),
+    ([], "2\tapple\n1\tbee\n"),
+    (["--format", "json"], '[{"word": "apple", "count": 2}, {"word": "bee", "count": 1}]\n'),
+])
+def test_help_and_normal_pipeline_do_not_acquire_version(tmp_path, monkeypatch,
+                                                         capsys, args, expected):
+    from wordfreq import __main__ as cli
+
+    path = tmp_path / "input.txt"
+    path.write_text("apple apple bee", encoding="utf-8")
+    calls = []
+
+    def forbidden():
+        calls.append(True)
+        raise AssertionError("non-version path must not acquire version")
+
+    monkeypatch.setattr(cli, "resolve_version", forbidden)
+    argv = args if expected is None else [str(path), *args]
+    with pytest.raises(SystemExit) as caught:
+        cli.main(argv)
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert caught.value.code == 0
+    assert calls == []
+    if expected is None:
+        assert "--version" in captured.out
+        assert "filename" in captured.out
+    elif args:
+        assert json.loads(captured.out) == json.loads(expected)
+    else:
+        assert captured.out == expected
+
+
+@pytest.mark.parametrize("args", [["--help"], ["-h"], [], ["--format", "json"]])
+@pytest.mark.parametrize("definition", [None, b"[project"])
+def test_help_and_normal_pipeline_ignore_invalid_source_version(tmp_path, args, definition):
+    root = tmp_path / "source"
+    shutil.copytree(ROOT / "wordfreq", root / "wordfreq",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    if definition is not None:
+        (root / "pyproject.toml").write_bytes(definition)
+    path = root / "input.txt"
+    path.write_text("apple apple bee", encoding="utf-8")
+    help_requested = args in (["--help"], ["-h"])
+    argv = args if help_requested else [str(path), *args]
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    result = run_cli_bytes(*argv, cwd=root, env=env)
+    assert result.stderr == b""
+    assert result.returncode == 0
+    if help_requested:
+        assert b"--version" in result.stdout
+        assert b"filename" in result.stdout
+    elif args:
+        assert json.loads(result.stdout) == [{"word": "apple", "count": 2},
+                                             {"word": "bee", "count": 1}]
+    else:
+        assert result.stdout == b"2\tapple\n1\tbee\n"
+    assert path.read_text(encoding="utf-8") == "apple apple bee"
+    if definition is not None:
+        assert (root / "pyproject.toml").read_bytes() == definition
+
+
+@pytest.mark.parametrize("top_option", ["--t", "--to", "--top"])
+@pytest.mark.parametrize("format_option", ["--f", "--fo", "--for", "--form", "--forma", "--format"])
+def test_old_unique_abbreviations_match_complete_options(tmp_path, top_option, format_option):
+    path = tmp_path / "input.txt"
+    path.write_text("zoo apple apple bee", encoding="utf-8")
+    result = run_cli_bytes(path, top_option, "2", format_option, "json")
+    complete = run_cli_bytes(path, "--top", "2", "--format", "json")
+    assert result.stdout == complete.stdout
+    assert result.stderr == complete.stderr == b""
+    assert result.returncode == complete.returncode == 0
+    assert json.loads(result.stdout) == [{"word": "apple", "count": 2},
+                                       {"word": "bee", "count": 1}]
 
 
 def test_default_text_normalizes_sorts_and_limits_to_ten(tmp_path):
@@ -189,8 +1057,98 @@ def test_package_declares_only_development_dependencies():
     assert config["tool"]["setuptools"]["packages"] == ["wordfreq"]
 
 
+@pytest.mark.parametrize("output_format,expected", [
+    ("text", b"1\tpear\n"),
+    ("json", b'[{"word": "pear", "count": 1}]\n'),
+])
+def test_readme_exclude_example(tmp_path, output_format, expected):
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "## 使い方" in readme
+    assert "```sh\n" in readme
+    example = readme.split("```sh\n", 1)[1].split("```", 1)[0]
+    assert "apple apple pear" in example
+    assert "APPLE" in example
+    command = "python3 -m wordfreq input.txt --exclude exclude.txt --top 2"
+    assert command in example
+    assert "1\\tpear\\n" in readme
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    result = subprocess.run(
+        ["sh", "-c", example], cwd=tmp_path, env=env,
+        capture_output=True, timeout=10,
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"1\tpear\n", b"")
+    assert (tmp_path / "input.txt").read_bytes() == b"apple apple pear\n"
+    assert (tmp_path / "exclude.txt").read_bytes() == b"APPLE\n"
+    result = run_cli_bytes("input.txt", "--exclude", "exclude.txt", "--top", "2",
+                           "--format", output_format, cwd=tmp_path, env=env)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert (tmp_path / "input.txt").read_bytes() == b"apple apple pear\n"
+    assert (tmp_path / "exclude.txt").read_bytes() == b"APPLE\n"
+
+
+@pytest.mark.parametrize("contract,phrases", [
+    ("encoding-bom", ["UTF-8", "BOM（U+FEFF）は1つだけ", "二重BOMの2つ目や途中のBOMは保持"]),
+    ("unicode-strip", ["Unicode空白", "str.strip()", "U+3000", "U+00A0"]),
+    ("line-boundaries", ["行境界はLFとCRLFだけ", "単独CR、U+2028、U+0085は行内では分割しません"]),
+    ("empty-comments", ["1行1語（1項目）", "空白だけの行", "`#` で始まるコメント行は無視"]),
+    ("casefold", ["casefold()", "完全一致", "Straße", "STRASSE", "重複項目は結果に影響しません"]),
+    ("normalization", ["NFC/NFD変換はしません", "café", "café"]),
+    ("whole-lines", ["行全体を1項目", "インラインコメント除去、部分一致、正規表現解釈はしません",
+                     "don't", "e-mail", "two words", "apple # memo", "警告やエラーも出しません"]),
+    ("omitted-empty", ["省略すると除外なし", "空またはコメントだけ", "指定なしと同じ結果"]),
+    ("last-only", ["最後のFILEだけ", "前の指定は検査も読込もせず、併合しません"]),
+    ("top-order", ["除外してから計数", "上位選択", "件数降順", "casefold済みの語の昇順"]),
+    ("empty-output", ["textは標準出力が空", "jsonは `[]` と末尾改行", "終了コード0"]),
+    ("regular-symlink", ["通常ファイルへのシンボリックリンク", "FIFOやデバイス", "開いて待機・内容読み取りをせず拒否"]),
+    ("special-names", ["--exclude -", "標準入力ではありません", "--exclude=-x.txt"]),
+    ("missing-empty-file", ["末尾の `--exclude`", "--exclude=", '--exclude ""', "ファイルを検査せず"]),
+    ("help-precedence", ["--exclude missing.txt --help", "存在確認せず", "--exclude --help",
+                         "引数エラーを優先", "ファイル取得なし"]),
+    ("acquisition-order", ["空FILEの検証後", "除外ファイル、入力ファイルの順", "--top 0", "不存在より優先"]),
+    ("failures", ["権限不足、不正UTF-8", "指定パス・原因", "終了コード2", "終了コード1",
+                  "同一の不存在パス", "標準出力とトレースバックは出しません"]),
+])
+def test_readme_exclude_contract_inventory(contract, phrases):
+    # A loss-detection inventory, NOT approval of prose meaning or human acceptance.
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for phrase in phrases:
+        assert phrase in readme, (contract, phrase)
+
+
 def test_readme_runs_as_json_from_repository_without_installation():
     result = run_cli(ROOT / "README.md", "--format", "json")
     assert result.returncode == 0, result.stderr
     assert result.stderr == ""
     assert isinstance(json.loads(result.stdout), list)
+
+
+@pytest.mark.parametrize("definition", [None, b"", b"[project", b'[project]\nname="wordfreq"',
+    b'[project]\nname="wordfreq"\nversion=""',
+    b'[project]\nname="wordfreq"\nversion="1"\ndynamic=["version"]',
+    b'[project]\nname="wordfreq"\nversion="1"\ndynamic="other"',
+    b'[project]\nname="wordfreq"\nversion="secret\\nINJECTED"'])
+def test_version_acquisition_failure_is_private_single_line(tmp_path, definition):
+    root = tmp_path / "source"
+    shutil.copytree(ROOT / "wordfreq", root / "wordfreq",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    if definition is not None:
+        (root / "pyproject.toml").write_bytes(definition)
+    result = run_cli_bytes("--version", cwd=root)
+    assert result.stdout == b""
+    assert result.stderr == b"wordfreq: unable to obtain version\n"
+    assert result.returncode == 1
+
+
+def test_version_owner_missing_record_cannot_use_nearby_toml(tmp_path):
+    root = tmp_path / "source"
+    shutil.copytree(ROOT / "wordfreq", root / "wordfreq",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copy2(ROOT / "pyproject.toml", root / "pyproject.toml")
+    info = root / "wordfreq-99.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: wordfreq\nVersion: 99\n", encoding="utf-8")
+    result = run_cli_bytes("--version", cwd=root)
+    assert result.stdout == b""
+    assert result.stderr == b"wordfreq: unable to obtain version\n"
+    assert result.returncode == 1
