@@ -175,6 +175,14 @@ spec-less unclassified仮定とdescriptor-less prohibitionは**flagged-unverifie
 - requirements-completedはPLANの宣言を逐語複写した関連IDであり、承認済みREQUIREMENTS.mdのcheckbox変更ではない。既存dirty REQUIREMENTSは未stageで維持し、共有IDの完了反映はorchestratorへ委ねる。
 - **04-05だけを完了**。phase検証/phase.complete/transition、次phase、kanban lifecycle、push/PR/merge/branch切替/worktree作成を実行しない。
 
+## Post-summary Tracking Results
+
+SUMMARYを `f633b69` で即時commitした後、公式summary-extractがfrontmatterのaffects行の余分なindentを検出した。製品変更せず1文字修正を `90b7c21` でcommitし、同SDKの再読取りで全metadataの正常解析を確認した。
+
+その後だけ公式SDKを順番に実行: roadmap.update-plan-progressはupdated=true / 5 plans / 5 summaries / In Progress / complete=false。state.advance-planはlast_plan / ready_for_verification、state.update-progressはcompleted=5 / total=5 / percent=0。実metric478s・2tasks・2files、decision/sessionを記録。SDKが残した旧Plan括弧と「Phase complete」表示をstate.patchで実態の「全plan実行済み・phase検証未実行」へ整合し、updated=[Plan, Status] / failed=[]と実STATE読戻しを確認した。独自百分率の補正やphase.completeは行わない。
+
+requirements.ready-idsはready=[REQ-01, REQ-02] / blocked=[]。明示指示を優先しrequirements.mark-completeは呼ばず、既存dirty REQUIREMENTSのcheckboxはorchestratorへ委ねる。STATE/ROADMAPの今回差分だけを個別commitし、既存WIPは保持する。find-phaseは5/5 summariesを確認したが、既存04-PLAN-CHECK.mdの命名warningも返した。これは計画外の既存文書であり改名しない。
+
 ## Self-Check: PASSED
 
 成果物2ファイルの実在、先行SUMMARY/承認原応答、当branchの3task commit ancestry、plan verify2本と全325件の収集・合格、TMPDIR隔離、実wheel/files所有、mutation感度、保護対象不変、stub/skipなしを実コマンドで確認。SUMMARYは全体Write直後に公式commit helperでcommitし、その後だけtrackingへ進む。
