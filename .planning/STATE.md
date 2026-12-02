@@ -3,9 +3,9 @@ gsd_state_version: "1.0"
 current_phase: 06
 current_phase_name: r-6d12270f-wordfreq-2026
 status: verifying
-stopped_at: Phase06 plans 3/3 executed; 788 tests passed; validate-phase Step4 awaits human gap choice; verification missing, no advancement
-last_updated: "2026-12-02T18:29:59.016Z"
-state_head: ace2397a986af6c5fd9a9bc9d928eac70f377293
+stopped_at: Phase06 verification human_needed; six pending checks in 06-UAT; no advancement
+last_updated: "2026-12-02T19:03:22.436Z"
+state_head: 047c3b66ebdfa5ba1b7861dd02aa7d3a13d02103
 progress:
   total_phases: 3
   completed_phases: 0
@@ -22,9 +22,9 @@ See: .planning/PROJECT.md
 
 ## Current Position
 
-Phase: 06 (r-6d12270f-wordfreq-2026) — AWAITING INDEPENDENT VERIFICATION
+Phase: 06 (r-6d12270f-wordfreq-2026) — HUMAN VERIFICATION NEEDED
 Plan: 3 of 3
-Status: Plans executed — validate-phase Step4 awaiting human gap choice; verification report missing; phase completion and human acceptance pending
+Status: human_needed — independent verification 10/10 behavior truths, six pending human checks in 06-UAT.md; phase completion and human acceptance pending
 
 計画時の履歴（以下の「計画のみ」は当時の停止記録）: Phase06: 3 plans / 6 tasks / 3 waves. REQ-06/07 covered. G2回答により既存--exclude FILEを優先し、短語aliasとしての--exclude/--ex期待だけを置換。独立checkerの2警告を修正し、iteration 2でBLOCKER/WARNING 0。計画のみで停止し、実装・受容・公開へ進まない。PRD A1、edge未分類2件、prohibition未検証2件、Phase04/05の人間確認待ちは保持。
 
@@ -62,8 +62,8 @@ Progress: [░░░░░░░░░░] 0%
 
 ## Session
 
-**Last session:** 2026-12-02T18:29:58.936Z
-**Stopped at:** Phase06 plans 3/3 executed; 788 tests passed; validate-phase Step4 awaits human gap choice; verification missing, no advancement
+**Last session:** 2026-12-02T19:03:22.322Z
+**Stopped at:** Phase06 verification human_needed; six pending checks in 06-UAT; no advancement
 **Resume file:** .planning/phases/06-r-6d12270f-wordfreq-2026/06-EXECUTION-GATE.md
 
 ## Decisions
@@ -81,6 +81,8 @@ Progress: [░░░░░░░░░░] 0%
 - [Phase 06]: 06-03: 新102ケースは初回GREENのtest-only characterization。引数/取得/help/G2限定alias/versionを固定し偽RED・製品変更なし。A1/edge/prohibitionとPhase04/05人間待ちは未受容を保持する。
 
 ### Blockers
+
+- Phase06: I1最新回答「Skip — mark manual-only」を公式validate-phase Step4へ反映済み。Nyquist partial、E-06-01/02未分類・P-06-01/02 unverified/flagged、A1未受容を保持。ASVS L1は8 closed/0 open、独立standard reviewは4files/指摘0、UI監査はCLIのみN/A。今回Quick532件・Full/prior-phase回帰788件（43.20s）合格、独立verifierのnamed checks195件合格、動作truth10/10。公式verification.status=human_needed、6項目を06-UAT.mdへ全てpending保存。人の確認はマージ時に案内し、このパートは停止。phase.complete・verify-work・次phase/工程・push/PR/mergeは実行しない。以下の「独立検証未実行」「問い待ち」は当時の履歴であり、現在はこの結果が優先する。
 
 - validate-phase Step 4の保存済み回答「Skip — mark manual-only」は反映済み。E-04-01/02とdescriptor-less prohibition 2件は未検証のまま。
 - 過去の独立phase verifierはgaps_found / 14/17。今回の独立再検証でWR-01を閉鎖し旧17/17・追加込み26/26を確認。独立全389試験合格。正式verification.statusはhuman_needed。4件の未受容判断を04-UAT.mdへpending保存済み。Nyquist partial、secure-phase ASVS L1の14脅威closed、独立standard code-review clean。人の確認はマージ時に案内し、phase.complete・verify-work・次工程・公開は実行しない。

@@ -28,4 +28,4 @@ Full前に04-04-SUMMARY 66–74、06-VALIDATION供給網範囲、現物distribut
 
 ## 停止契約
 
-これから独立gsd-verifierがmust_haves/REQ-06/07・データフロー・実試験を確認して06-VERIFICATION.mdを書き、fingerprintとverification.statusを検査する。verifier前にstatusを推測しない。human_neededならUATへpending保存してこのパートを終え、人の確認はマージ時に案内する。phase.complete、verify-work、次phase/工程、push/PR/mergeは実行しない。
+独立gsd-verifierがmust_haves/REQ-06/07・データフロー・named behavioral checksを確認し、06-VERIFICATION.mdを作成した。動作truth10/10、独立named checks195 passed、behavior_unverified=0。fingerprintはCLIの実出力を使用し、親側でも公式verification.status=human_needed / exit0を確認。A1・edge2件・prohibition2件・help/診断の明瞭さの計6項目を06-UAT.mdへ全てpending保存して停止する。人の確認はマージ時に案内する。phase.complete、verify-work、次phase/工程、push/PR/mergeは実行しない。独立verifierは公式key-links文字列検査の負結果も隠さず記録し、実import/呼出し/データフロー/CLI試験による接続証拠を併記している。
