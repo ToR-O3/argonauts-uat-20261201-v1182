@@ -1,7 +1,9 @@
 """Read-only version acquisition, bound to the executing package's owner."""
 from importlib import metadata
+from os import PathLike
 from pathlib import Path
 import tomllib
+from typing import cast
 import unicodedata
 
 
@@ -20,7 +22,10 @@ def _distribution_version(executing: Path) -> str | None:
     # Classify by locate first: missing RECORD must never masquerade as source.
     candidates = []
     for distribution in metadata.distributions(name="wordfreq"):
-        located = Path(distribution.locate_file("wordfreq/__init__.py")).resolve()
+        # This product supports local source trees and ordinary wheels, not
+        # arbitrary SimplePath providers (e.g. archive members).
+        location = cast(str | PathLike[str], distribution.locate_file("wordfreq/__init__.py"))
+        located = Path(location).resolve()
         if located == executing:
             candidates.append(distribution)
     if not candidates:
@@ -31,7 +36,8 @@ def _distribution_version(executing: Path) -> str | None:
         files = distribution.files
         if not files:
             raise ValueError("missing ownership list")
-        located_files = [Path(distribution.locate_file(entry)).resolve() for entry in files]
+        located_files = [Path(cast(str | PathLike[str], distribution.locate_file(entry))).resolve()
+                         for entry in files]
         if executing not in located_files:
             raise ValueError("executing package not owned")
         # PathDistribution exposes its metadata directory as _path; for other
