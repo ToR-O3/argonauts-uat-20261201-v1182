@@ -28,6 +28,216 @@ def run_cli_bytes(*args, cwd=ROOT, env=None):
     )
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_short_input_failure_tracer(tmp_path, output_format):
+    path = tmp_path / "invalid.txt"
+    data = b"hello\xff"
+    path.write_bytes(data)
+    result = run_cli_bytes(path, "--exclude-short", "--format", output_format)
+    assert result.returncode == 1
+    assert result.stdout == b""
+    assert os.fsencode(path) in result.stderr
+    assert b"decode" in result.stderr
+    assert b"Traceback" not in result.stderr
+    assert len(result.stderr.splitlines()) == 1
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("case", [
+    "no-file", "extra-file", "top-zero", "top-negative", "top-text", "format-xml",
+    "short-value", "short-two-files", "missing-top-zero",
+    "filename2-success", "filename2-missing", "filename2-permission-real",
+    "filename2-permission-injected", "filename2-decode",
+    "input-missing", "input-permission-real", "input-permission-injected", "input-decode",
+    "exclude-missing", "exclude-permission-real", "exclude-permission-injected",
+    "exclude-decode", "success-order",
+])
+def test_short_argument_and_input_matrix(tmp_path, monkeypatch, capsysbinary,
+                                         output_format, case):
+    import builtins
+    from wordfreq import __main__ as cli, sources
+
+    filename = "2" if case.startswith("filename2-") or case == "short-two-files" else "input.txt"
+    path, exclusion = tmp_path / filename, tmp_path / "exclude.txt"
+    input_data, exclusion_data = b"a 7 12 2026", b"12\n"
+    path.write_bytes(input_data)
+    exclusion.write_bytes(exclusion_data)
+    argument_error = case in {
+        "no-file", "extra-file", "top-zero", "top-negative", "top-text", "format-xml",
+        "short-value", "short-two-files", "missing-top-zero",
+    }
+    uses_exclusion = argument_error or case.startswith("exclude-") or case == "success-order"
+    options = ["--exclude", str(exclusion)] if uses_exclusion else []
+    args = ["--exclude-short", filename, "--format", output_format, *options]
+    reason = b""
+    if argument_error:
+        reason = {
+            "no-file": b"filename", "extra-file": b"unrecognized arguments",
+            "top-zero": b"--top must be >= 1", "top-negative": b"--top must be >= 1",
+            "top-text": b"invalid int value", "format-xml": b"invalid choice",
+            "short-value": b"ignored explicit argument", "short-two-files": b"unrecognized arguments",
+            "missing-top-zero": b"--top must be >= 1",
+        }[case]
+        if case == "no-file":
+            args.remove(filename)
+        elif case in ("extra-file", "short-two-files"):
+            args.append("file.txt")
+        elif case == "short-value":
+            args[0] = "--exclude-short=2"
+        elif case == "format-xml":
+            args[args.index(output_format)] = "xml"
+        else:
+            args.extend(["--top", {"top-zero": "0", "top-negative": "-1",
+                                         "top-text": "abc", "missing-top-zero": "0"}[case]])
+        if case == "missing-top-zero":
+            args[1] = "missing.txt"
+    target = exclusion if case.startswith("exclude-") else path
+    if case.endswith("-missing"):
+        target.unlink()
+        reason = b"No such file"
+    elif case.endswith("-decode"):
+        if target == path:
+            input_data = b"hello\xff"
+        else:
+            exclusion_data = b"\xff"
+        target.write_bytes(b"hello\xff" if target == path else b"\xff")
+        reason = b"decode"
+    elif case.endswith("-permission-real"):
+        target.chmod(0)
+        reason = b"Permission denied"
+    elif case.endswith("-permission-injected"):
+        reason = b"injected permission denied"
+    success = case in ("filename2-success", "success-order")
+    expected_code = 0 if success else 2 if argument_error or case.startswith("exclude-") else 1
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    calls, forbidden_calls = [], []
+    original_input, original_exclusion = cli.FileSource.read_text, cli.ExclusionFileSource.read_text
+    original_stat, original_os_open, original_open = sources.os.stat, sources.os.open, builtins.open
+    targets = {filename, str(path), str(exclusion), "missing.txt", "file.txt", "2"}
+
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError("argument/acquisition failure must stop before forbidden boundary")
+
+    def guarded_stat(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) in targets:
+            return forbidden(name, *args, **kwargs)
+        return original_stat(name, *args, **kwargs)
+
+    def guarded_open(name: str, *args, **kwargs):
+        if os.fspath(name) in targets:
+            return forbidden(name, *args, **kwargs)
+        return original_os_open(name, *args, **kwargs)
+
+    def guarded_text_open(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) in targets:
+            return forbidden(name, *args, **kwargs)
+        return original_open(name, *args, **kwargs)
+
+    def denied_open(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) in (filename, str(target)):
+            raise PermissionError("injected permission denied")
+        return original_open(name, *args, **kwargs)
+
+    def denied_os_open(name, *args, **kwargs):
+        if os.fspath(name) == str(target):
+            raise PermissionError("injected permission denied")
+        return original_os_open(name, *args, **kwargs)
+
+    def read_exclusion(source):
+        assert calls == []
+        calls.append("exclude")
+        return original_exclusion(source)
+
+    def read_input(source):
+        assert calls == (["exclude"] if uses_exclusion else [])
+        calls.append("input")
+        return original_input(source)
+
+    def assert_result(code, stdout, stderr):
+        assert code == expected_code
+        if success:
+            expected = (b"1\t2026\n" if uses_exclusion else b"1\t12\n1\t2026\n")
+            if output_format == "json":
+                expected = (b'[{"word": "2026", "count": 1}]\n' if uses_exclusion else
+                            b'[{"word": "12", "count": 1}, {"word": "2026", "count": 1}]\n')
+            assert (stdout, stderr) == (expected, b"")
+        else:
+            assert stdout == b""
+            assert reason in stderr
+            assert b"Traceback" not in stderr
+            if argument_error:
+                assert b"wordfreq: error:" in stderr
+                assert b"exclusion file:" not in stderr
+            else:
+                assert os.fsencode(str(exclusion) if case.startswith("exclude-") else filename) in stderr
+                assert (b"exclusion file:" in stderr) == case.startswith("exclude-")
+
+    try:
+        if case.endswith("-permission-real") and os.access(target, os.R_OK):
+            pytest.skip("current user bypasses chmod denial; separate injected permission control is mandatory")
+        if case.endswith("-permission-injected"):
+            code = '''
+import builtins, os, sys
+from wordfreq import sources, __main__ as cli
+original_open, original_os_open = builtins.open, os.open
+target = sys.argv[1]
+def denied_open(name, *args, **kwargs):
+    if not isinstance(name, int) and os.fspath(name) == target:
+        raise PermissionError("injected permission denied")
+    return original_open(name, *args, **kwargs)
+def denied_os_open(name, *args, **kwargs):
+    if os.fspath(name) == target:
+        raise PermissionError("injected permission denied")
+    return original_os_open(name, *args, **kwargs)
+sources.open, sources.os.open = denied_open, denied_os_open
+cli.main(sys.argv[2:])
+'''
+            selected = str(exclusion) if case.startswith("exclude-") else filename
+            result = subprocess.run([sys.executable, "-c", code, selected, *args], cwd=tmp_path,
+                                    env=env, capture_output=True, timeout=10)
+        else:
+            result = run_cli_bytes(*args, cwd=tmp_path, env=env)
+        assert_result(result.returncode, result.stdout, result.stderr)
+        with monkeypatch.context() as patcher:
+            patcher.chdir(tmp_path)
+            patcher.setattr(cli.FileSource, "read_text", forbidden if argument_error or
+                            case.startswith("exclude-") else read_input)
+            patcher.setattr(cli.ExclusionFileSource, "read_text",
+                            forbidden if argument_error else read_exclusion)
+            if argument_error:
+                patcher.setattr(sources.os, "stat", guarded_stat)
+                patcher.setattr(sources.os, "open", guarded_open)
+                patcher.setattr(sources, "open", guarded_text_open, raising=False)
+            elif case.endswith("-permission-injected"):
+                patcher.setattr(sources, "open", denied_open, raising=False)
+                patcher.setattr(sources.os, "open", denied_os_open)
+            if not success:
+                for name in ("iter_tokens", "filter_short_words", "count_words", "top_words",
+                             "format_text", "format_json"):
+                    patcher.setattr(cli, name, forbidden)
+                if argument_error or case.startswith("exclude-"):
+                    patcher.setattr(cli, "iter_exclusion_words", forbidden)
+            with pytest.raises(SystemExit) as caught:
+                cli.main(args)
+        captured = capsysbinary.readouterr()
+        assert_result(caught.value.code, captured.out, captured.err)
+        assert (caught.value.code, captured.out, captured.err) == (
+            result.returncode, result.stdout, result.stderr)
+        assert calls == ([] if argument_error else ["exclude"] if case.startswith("exclude-")
+                         else ["exclude", "input"] if uses_exclusion else ["input"])
+        assert forbidden_calls == []
+    finally:
+        if case.endswith("-permission-real"):
+            target.chmod(0o600)
+    if path.exists():
+        assert path.read_bytes() == input_data
+    if exclusion.exists():
+        assert exclusion.read_bytes() == exclusion_data
+
+
 @pytest.mark.parametrize("output_format,use_exclusion,expected", [
     ("text", False, b"2\t2026\n2\tcat\n1\tan\n"),
     ("json", False,
