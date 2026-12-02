@@ -34,6 +34,10 @@ created: "2026-12-02"
 | T-04-07 | Repudiation | 04-VALIDATION.md / 04-04-SUMMARY.md | high | mitigate | 導入前の質問/人の原応答を記録し保存済みframework_answersと照合。04-04が04-05の前提。応答時刻は創作しない | closed |
 | T-04-08 | Spoofing | wordfreq/versioning.py | high | mitigate | 実wheelのinit/files/locateと実行パスassert、別配布・異cwd・複数所有者失敗試験。tests/test_version_distribution.py | closed |
 | T-04-09 | Tampering | tests/test_version_distribution.py | medium | mitigate | 実ZIP METADATAをoracle、導入RECORD破損はfail-closed、-I -Sとtargetだけの探索でソース混入拒否 | closed |
+| T-04-10 | Spoofing | wordfreq/versioning.py | high | mitigate | _is_source_build_metadataは実initのsource root直下wordfreq.egg-infoのresolved一致かつ実directoryだけ除外。locate列挙は先に完了し、残る全候補は所有検査。分類unitと実build前後のtracerがGREEN | closed |
+| T-04-11 | Tampering | source TOML / resolver | high | mitigate | build済みsourceの不正定義32種と対象rbのPermissionError注入でstdout空/固定診断/1。egg-infoへのfallbackなし。tests/test_version_distribution.py | closed |
+| T-04-12 | Spoofing | tests/test_version_distribution.py / resolver | high | mitigate | 正常TOML+実source egg-info+15種実wheel破損を前後順序でfail-closed、正常/重複4対照を固定oracleで検証。全suite389件GREEN | closed |
+| T-04-13 | Repudiation | 04-VALIDATION.md | medium | mitigate | 新旧実結果、初回GREENのtest-only、人間flag4件、POSIX上CRLF再現の限定を記録。分類受容やnative Windows実測を創作しない | closed |
 | T-04-SC | Tampering | setuptools resolution / install | high | mitigate | 保存済み人の原応答「setuptoolsの公式取得元とSUS理由を確認し、隔離build/installを承認」を導入前に記録。04-05は公式indexから既存backendだけ解決、ローカルwheelをno-index/no-depsで隔離導入。未知package許可なし | closed |
 
 ## Accepted Risks Log
@@ -62,3 +66,11 @@ No accepted risks added by this audit. closedは計画した制御の存在確�
 - [x] status: verified
 
 **Approval:** verified 2026-12-02 (ASVS L1のみ)。phaseの人間受入・完了判定は別。
+
+## Security Audit 2026-12-02
+
+| Metric | Count |
+|---|---|
+| Threats found | 14 |
+| Closed | 14 |
+| Open | 0 |
