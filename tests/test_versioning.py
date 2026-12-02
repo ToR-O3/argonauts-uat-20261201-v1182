@@ -118,7 +118,7 @@ def test_source_permission_failure_is_injected(resolver_source, monkeypatch):
 
 class FakeDistribution:
     """Adversarial metadata boundary only, never evidence of a real wheel."""
-    def __init__(self, root, *, files=("wordfreq/__init__.py",), version="9.8.7", identity="owner.dist-info"):
+    def __init__(self, root, *, files=("wordfreq/__init__.py",), version: object="9.8.7", identity="owner.dist-info"):
         self.root = root
         self._path = root / identity
         self._files = files

@@ -18,6 +18,16 @@ def _validate_version(value: object) -> str:
     return value
 
 
+def _is_source_build_metadata(distribution: metadata.Distribution, executing: Path) -> bool:
+    """Exclude only this source root's real setuptools build metadata directory."""
+    location = getattr(distribution, "_path", None)
+    if location is None:
+        return False
+    resolved = Path(location).resolve()
+    return (resolved == executing.parent.parent / "wordfreq.egg-info"
+            and resolved.is_dir())
+
+
 def _distribution_version(executing: Path) -> str | None:
     # Classify by locate first: missing RECORD must never masquerade as source.
     candidates = []
@@ -28,6 +38,10 @@ def _distribution_version(executing: Path) -> str | None:
         located = Path(location).resolve()
         if located == executing:
             candidates.append(distribution)
+    # Finish all locate checks before classification; enumeration/resolve failures
+    # cannot be mistaken for absence. Never classify using TOML or files success.
+    candidates = [distribution for distribution in candidates
+                  if not _is_source_build_metadata(distribution, executing)]
     if not candidates:
         return None
 
