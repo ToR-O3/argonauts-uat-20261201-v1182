@@ -36,6 +36,12 @@ def _distribution_version(executing: Path) -> str | None:
         files = distribution.files
         if not files:
             raise ValueError("missing ownership list")
+        # importlib parses RECORD hashes permissively (even "broken" becomes
+        # mode="broken", value=""). Reject that corrupt ownership information.
+        for entry in files:
+            digest = getattr(entry, "hash", None)
+            if digest is not None and (not digest.mode or not digest.value):
+                raise ValueError("malformed ownership hash")
         located_files = [Path(cast(str | PathLike[str], distribution.locate_file(entry))).resolve()
                          for entry in files]
         if executing not in located_files:
@@ -50,6 +56,11 @@ def _distribution_version(executing: Path) -> str | None:
                 raise ValueError("metadata location unavailable")
             location = locations[0]
         identity = Path(location).resolve()
+        # Full metadata providers must supply exactly one Version header.
+        # distribution.version alone silently selects the first duplicate.
+        headers = getattr(distribution, "metadata", None)
+        if headers is not None and len(headers.get_all("Version") or []) != 1:
+            raise ValueError("missing or duplicate metadata version")
         value = _validate_version(distribution.version)
         if identity in owners and owners[identity] != value:
             raise ValueError("conflicting duplicate metadata")
