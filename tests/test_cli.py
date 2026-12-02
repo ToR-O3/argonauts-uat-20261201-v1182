@@ -95,6 +95,113 @@ def test_min_count_readme_example(tmp_path):
 
 
 @pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("data,top,text_expected,json_expected", [
+    (b"Apple apple BANANA", None, b"2\tapple\n", b'[{"word": "apple", "count": 2}]\n'),
+    (b"apple apple apple banana banana cherry", 1, b"3\tapple\n",
+     b'[{"word": "apple", "count": 3}]\n'),
+    (b"apple apple apple banana banana cherry", 5, b"3\tapple\n2\tbanana\n",
+     b'[{"word": "apple", "count": 3}, {"word": "banana", "count": 2}]\n'),
+    (b"banana apple banana apple cherry", 5, b"2\tapple\n2\tbanana\n",
+     b'[{"word": "apple", "count": 2}, {"word": "banana", "count": 2}]\n'),
+    (b"apple banana", None, b"", b"[]\n"),
+    (b"", None, b"", b"[]\n"),
+])
+def test_min_count_output_matrix(tmp_path, output_format, data, top, text_expected, json_expected):
+    path = tmp_path / "input.txt"
+    path.write_bytes(data)
+    options = [] if top is None else ["--top", str(top)]
+    result = run_cli_bytes(path, "--min-count", "2", "--format", output_format, *options)
+    expected = text_expected if output_format == "text" else json_expected
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("case", ["apple-2-banana-1", "tied-top-two", "twelve-words-default-ten"])
+def test_min_count_default_compatibility(tmp_path, output_format, case):
+    path = tmp_path / "input.txt"
+    if case == "apple-2-banana-1":
+        data = b"apple apple banana"
+        words = [("apple", 2), ("banana", 1)]
+        options = []
+    elif case == "tied-top-two":
+        data = b"banana apple banana apple cherry"
+        words = [("apple", 2), ("banana", 2)]
+        options = ["--top", "2"]
+    else:
+        data = b"aa bb cc dd ee ff gg hh ii jj kk ll " * 2
+        words = [(word, 2) for word in "aa bb cc dd ee ff gg hh ii jj".split()]
+        options = []
+    path.write_bytes(data)
+    expected = ("".join(f"{count}\t{word}\n" for word, count in words).encode() if output_format == "text"
+                else (json.dumps([{"word": w, "count": n} for w, n in words]) + "\n").encode())
+    for threshold in ([], ["--min-count", "1"], *([["--min-count", "2"]] if case == "twelve-words-default-ten" else [])):
+        result = run_cli_bytes(path, "--format", output_format, *options, *threshold)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("min_options,threshold", [([], 1), (["--min-count", "1"], 1), (["--min-count", "2"], 2)])
+@pytest.mark.parametrize("top", [None, 1])
+def test_min_count_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_format, min_options, threshold, top):
+    from collections import Counter
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    path.write_bytes(b"APPLE apple apple banana banana cherry pear")
+    exclusion.write_bytes(b"PEAR\n")
+    calls, saved = [], {}
+    original_count, original_filter, original_top = cli.count_words, cli.filter_counts, cli.top_words
+
+    def count(tokens, excluded):
+        assert calls == []
+        tokens = list(tokens)
+        assert tokens == ["apple", "apple", "apple", "banana", "banana", "cherry", "pear"]
+        assert excluded == frozenset({"pear"})
+        calls.append("count")
+        result = original_count(iter(tokens), excluded)
+        assert result == Counter({"apple": 3, "banana": 2, "cherry": 1})
+        saved["counts"], saved["snapshot"] = result, result.copy()
+        return result
+
+    def filter_counts(counts, min_count):
+        assert calls == ["count"]
+        assert counts is saved["counts"]
+        assert min_count == threshold
+        calls.append("filter")
+        result = original_filter(counts, min_count)
+        assert counts == saved["snapshot"]
+        assert result is not counts
+        saved["filtered"] = result
+        return result
+
+    def select(counts, n):
+        assert calls == ["count", "filter"]
+        assert counts is saved["filtered"]
+        assert n == (10 if top is None else top)
+        calls.append("top")
+        return original_top(counts, n)
+
+    monkeypatch.setattr(cli, "count_words", count)
+    monkeypatch.setattr(cli, "filter_counts", filter_counts)
+    monkeypatch.setattr(cli, "top_words", select)
+    args = [str(path), "--exclude", str(exclusion), "--format", output_format, *min_options]
+    if top is not None:
+        args += ["--top", str(top)]
+    result = run_cli_bytes(*args)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    words = [("apple", 3)] if top == 1 else [("apple", 3), ("banana", 2)] + ([ ("cherry", 1)] if threshold == 1 else [])
+    expected = ("".join(f"{n}\t{w}\n" for w, n in words).encode() if output_format == "text"
+                else (json.dumps([{"word": w, "count": n} for w, n in words]) + "\n").encode())
+    assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert calls == ["count", "filter", "top"]
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
 def test_short_input_failure_tracer(tmp_path, output_format):
     path = tmp_path / "invalid.txt"
     data = b"hello\xff"

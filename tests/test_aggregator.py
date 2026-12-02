@@ -183,6 +183,61 @@ def test_min_count_filter_boundary():
     assert counts == snapshot
 
 
+@pytest.mark.parametrize("values,threshold,expected", [
+    ({"below": 1, "equal": 2, "above": 3}, 2, {"equal": 2, "above": 3}),
+    ({"apple": 3, "banana": 1}, 1, {"apple": 3, "banana": 1}),
+    ({}, 2, {}),
+    ({"apple": 1, "banana": 2}, 3, {}),
+    ({"below": 10**100 - 1, "equal": 10**100, "above": 10**100 + 1},
+     10**100, {"equal": 10**100, "above": 10**100 + 1}),
+])
+def test_min_count_filter_contract(values, threshold, expected):
+    from wordfreq.aggregator import filter_counts
+
+    counts = Counter(values)
+    snapshot = counts.copy()
+    result = filter_counts(counts, threshold)
+    assert isinstance(result, Counter)
+    assert result is not counts
+    assert dict(result) == expected
+    assert counts == snapshot
+    result["caller-mutation"] = 17
+    assert counts == snapshot
+
+
+def test_min_count_filter_purity_isolation(monkeypatch, capsys):
+    import builtins
+    import io
+    import sys
+    from wordfreq.aggregator import filter_counts
+
+    first, second = Counter({"apple": 3, "banana": 2}), Counter({"pear": 1, "plum": 4})
+    snapshots = first.copy(), second.copy()
+    calls = []
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("frequency filtering must not perform I/O")
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(builtins, "open", forbidden)
+        patcher.setattr(io, "open", forbidden)
+        patcher.setattr(builtins, "input", forbidden)
+        patcher.setattr(builtins, "print", forbidden)
+        patcher.setattr(sys.stdout, "write", forbidden)
+        left = filter_counts(first, 2)
+        right = filter_counts(second, 4)
+        assert left == snapshots[0] and left is not first
+        assert right == Counter({"plum": 4}) and right is not second
+        assert filter_counts(first, 4) == Counter()
+        assert filter_counts(second, 1) == snapshots[1]
+        assert filter_counts(first, 2) == left
+        assert (first, second) == snapshots
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "")
+    assert calls == []
+
+
 def test_count_words_counts_an_iterator():
     assert importlib.util.find_spec("wordfreq.aggregator") is not None, "aggregation module is required"
     from wordfreq.aggregator import count_words
