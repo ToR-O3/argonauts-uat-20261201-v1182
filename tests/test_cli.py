@@ -1065,6 +1065,37 @@ def test_readme_exclude_example(tmp_path, output_format, expected):
     result = run_cli_bytes("input.txt", "--exclude", "exclude.txt", "--top", "2",
                            "--format", output_format, cwd=tmp_path, env=env)
     assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert (tmp_path / "input.txt").read_bytes() == b"apple apple pear\n"
+    assert (tmp_path / "exclude.txt").read_bytes() == b"APPLE\n"
+
+
+@pytest.mark.parametrize("contract,phrases", [
+    ("encoding-bom", ["UTF-8", "BOM（U+FEFF）は1つだけ", "二重BOMの2つ目や途中のBOMは保持"]),
+    ("unicode-strip", ["Unicode空白", "str.strip()", "U+3000", "U+00A0"]),
+    ("line-boundaries", ["行境界はLFとCRLFだけ", "単独CR、U+2028、U+0085は行内では分割しません"]),
+    ("empty-comments", ["1行1語（1項目）", "空白だけの行", "`#` で始まるコメント行は無視"]),
+    ("casefold", ["casefold()", "完全一致", "Straße", "STRASSE", "重複項目は結果に影響しません"]),
+    ("normalization", ["NFC/NFD変換はしません", "café", "café"]),
+    ("whole-lines", ["行全体を1項目", "インラインコメント除去、部分一致、正規表現解釈はしません",
+                     "don't", "e-mail", "two words", "apple # memo", "警告やエラーも出しません"]),
+    ("omitted-empty", ["省略すると除外なし", "空またはコメントだけ", "指定なしと同じ結果"]),
+    ("last-only", ["最後のFILEだけ", "前の指定は検査も読込もせず、併合しません"]),
+    ("top-order", ["除外してから計数", "上位選択", "件数降順", "casefold済みの語の昇順"]),
+    ("empty-output", ["textは標準出力が空", "jsonは `[]` と末尾改行", "終了コード0"]),
+    ("regular-symlink", ["通常ファイルへのシンボリックリンク", "FIFOやデバイス", "開いて待機・内容読み取りをせず拒否"]),
+    ("special-names", ["--exclude -", "標準入力ではありません", "--exclude=-x.txt"]),
+    ("missing-empty-file", ["末尾の `--exclude`", "--exclude=", '--exclude ""', "ファイルを検査せず"]),
+    ("help-precedence", ["--exclude missing.txt --help", "存在確認せず", "--exclude --help",
+                         "引数エラーを優先", "ファイル取得なし"]),
+    ("acquisition-order", ["空FILEの検証後", "除外ファイル、入力ファイルの順", "--top 0", "不存在より優先"]),
+    ("failures", ["権限不足、不正UTF-8", "指定パス・原因", "終了コード2", "終了コード1",
+                  "同一の不存在パス", "標準出力とトレースバックは出しません"]),
+])
+def test_readme_exclude_contract_inventory(contract, phrases):
+    # A loss-detection inventory, NOT approval of prose meaning or human acceptance.
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for phrase in phrases:
+        assert phrase in readme, (contract, phrase)
 
 
 def test_readme_runs_as_json_from_repository_without_installation():
