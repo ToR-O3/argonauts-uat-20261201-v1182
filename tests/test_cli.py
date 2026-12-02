@@ -208,3 +208,34 @@ def test_readme_runs_as_json_from_repository_without_installation():
     assert result.returncode == 0, result.stderr
     assert result.stderr == ""
     assert isinstance(json.loads(result.stdout), list)
+
+
+@pytest.mark.parametrize("definition", [None, b"", b"[project", b'[project]\nname="wordfreq"',
+    b'[project]\nname="wordfreq"\nversion=""',
+    b'[project]\nname="wordfreq"\nversion="1"\ndynamic=["version"]',
+    b'[project]\nname="wordfreq"\nversion="1"\ndynamic="other"',
+    b'[project]\nname="wordfreq"\nversion="secret\\nINJECTED"'])
+def test_version_acquisition_failure_is_private_single_line(tmp_path, definition):
+    root = tmp_path / "source"
+    shutil.copytree(ROOT / "wordfreq", root / "wordfreq",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    if definition is not None:
+        (root / "pyproject.toml").write_bytes(definition)
+    result = run_cli_bytes("--version", cwd=root)
+    assert result.stdout == b""
+    assert result.stderr == b"wordfreq: unable to obtain version\n"
+    assert result.returncode == 1
+
+
+def test_version_owner_missing_record_cannot_use_nearby_toml(tmp_path):
+    root = tmp_path / "source"
+    shutil.copytree(ROOT / "wordfreq", root / "wordfreq",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copy2(ROOT / "pyproject.toml", root / "pyproject.toml")
+    info = root / "wordfreq-99.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: wordfreq\nVersion: 99\n", encoding="utf-8")
+    result = run_cli_bytes("--version", cwd=root)
+    assert result.stdout == b""
+    assert result.stderr == b"wordfreq: unable to obtain version\n"
+    assert result.returncode == 1
