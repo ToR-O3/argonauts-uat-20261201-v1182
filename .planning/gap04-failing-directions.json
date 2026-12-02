@@ -1,0 +1,123 @@
+{
+  "status": "ok",
+  "commands": [
+    {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_version_source_tracer tests/test_versioning.py -q -p no:cacheprovider",
+      "statement": "対象作成後のGREENが非0、0件収集、tracerの三観測値不一致、CR混入、ハードコードで変更ソース版が反映されない場合。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-01-PLAN.md",
+      "task": "実ソース版をCLIから出力完了・終了まで通す"
+    },
+    {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_versioning.py tests/test_cli.py -q -p no:cacheprovider",
+      "statement": "非0、0件収集、失敗をskip/xfailで隠す、stdoutへの推測版・traceback、候補所有破損時にソース成功、ソース破損時に別配布成功が一つでも起きる。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-01-PLAN.md",
+      "task": "ソース異常と配布所有境界をfail-closedにする"
+    },
+    {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py -k version -q -p no:cacheprovider",
+      "statement": "非0、version選択0件、timeout、入力/集計/parserの禁止spy呼出し、両順序不一致、終端後の版表示、未対応形で成功する、stdout/stderr/statusの契約違反。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-02-PLAN.md",
+      "task": "全argv優先と入力非取得を両順序で固定する"
+    },
+    {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py -q -p no:cacheprovider",
+      "statement": "非0、0件収集、新help群欠落、resolverの禁止spy呼出し、旧一意省略形の拒否、既存期待値の変更/削除、helpで版定義エラーや入力エラーが起きる。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-02-PLAN.md",
+      "task": "helpで版確認を案内し旧動作と遅延取得を守る"
+    },
+    {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_version_output.py tests/test_cli.py -q -p no:cacheprovider",
+      "statement": "非0、0件収集、失敗経路で0/120等のstatus、EPIPE診断、他障害で書込み可能stderrの診断欠落/複数行、未捕捉例外、短いwriteの黙った欠落、既存CLI回帰。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-03-PLAN.md",
+      "task": "版出力障害を正しい診断と終了へ閉じ込める"
+    },
+    {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_version_output.py -k 'pipe_shutdown or newline' -q -p no:cacheprovider",
+      "statement": "非0、0件またはpipe_shutdown/newlineの片群未収集、timeout、returncode!=1、pipeのstderr非空、shutdown診断/traceback、CR混入、対照text wrapperがCRLF化せず再現装置に感度がない。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-03-PLAN.md",
+      "task": "実pipe shutdownとCRLF再現の証拠を追加する"
+    },
+    {
+      "command": "git diff --check -- .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-VALIDATION.md",
+      "statement": "非0または文書に出典/SUS理由/pendingのいずれか欠落。diff検査は文書衛生だけで、人間承認や機能合格を証明しない。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-04-PLAN.md",
+      "task": "導入なしで既存build依存の監査根拠を提示する"
+    },
+    {
+      "command": "git diff --check -- .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-VALIDATION.md",
+      "statement": "非0、または人の明示応答の原記録なし。automatedが0でも承認なしならgateは未通過で04-05は禁止。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-04-PLAN.md",
+      "task": "SUS setuptoolsの導入前正当性を人が確認する"
+    },
+    {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_version_distribution.py -q -p no:cacheprovider",
+      "statement": "非0、0件、wheel build/installのskip/xfail、承認記録なし、実行対象がsource copy、TOML同梱に依存、files所有不一致、三観測値不一致、timeout。未承認時はこのコマンド自体を実行禁止。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-05-PLAN.md",
+      "task": "通常wheelを実生成/導入しソースなしで版表示する"
+    },
+    {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests -q -p no:cacheprovider",
+      "statement": "非0、0件、追加4領域のいずれか未収集、必要wheel/stream/FIFO群のskip/xfail、既存試験の削除/緩和、timeout、native Windowsの根拠なし主張、high以上の未解決実欠陥。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-05-PLAN.md",
+      "task": "正規化・破損・別配布を検証し全要求試験を閉じる"
+    },
+    {
+      "command": "timeout 55s env PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest tests/test_version_distribution.py::test_built_source_version_tracer tests/test_versioning.py -q -p no:cacheprovider",
+      "statement": "GREENが非0（timeoutは124）、0件収集、source_afterが1.2.3、wheelが01.02.003、stdout/stderr/status不一致、承認scope外のbuild/導入、source実行パスが対象外、必須ケースskip/xfailの場合。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-06-PLAN.md",
+      "task": "同一sourceの実build前後とwheelの版をREDから一致させる"
+    },
+    {
+      "command": "timeout 55s env PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest tests/test_versioning.py tests/test_version_distribution.py -q -p no:cacheprovider",
+      "statement": "非0/timeout124/0件、追加invalidまたはunreadable群未収集、source失敗で正規化版が出る、注入が未到達、共有fixtureを破壊、通常wheel所有破損の失敗が成功へ変わる、必須群skip/xfail。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-06-PLAN.md",
+      "task": "build済みsourceの不正定義をegg-infoで隠さず失敗させる"
+    },
+    {
+      "command": "timeout 55s env PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest tests/test_version_distribution.py -q -p no:cacheprovider",
+      "statement": "非0/timeout124/0件、新混在群の15種欠落、egg-infoやTOMLを使った偽成功、正常対照でmetadata oracle以外を表示、真のwheelの一覧/RECORD/metadata/複数所有者の失敗が成功する、必須skip/xfail、承認scope逸脱。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-07-PLAN.md",
+      "task": "実wheel破損とソース隣接egg-infoの混在を公開CLIで検証する"
+    },
+    {
+      "command": "timeout 55s env PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest tests -q -p no:cacheprovider",
+      "statement": "非0/timeout124/0件、既存または追加要求群の欠落/skip/xfail、source/wheelの期待不一致、high以上の未解決実欠陥。実報告と追記の件数/時間不一致、4 flagの根拠なしgreen化、Windows実機証拠の虚偽も未完了とする。",
+      "status": "ok",
+      "severity": "none",
+      "plan": "04-07-PLAN.md",
+      "task": "全新旧試験と未解決flagを分離して検証記録へ追記する"
+    }
+  ],
+  "counts": {
+    "blocker": 0,
+    "warning": 0,
+    "total": 14
+  },
+  "readError": null
+}
