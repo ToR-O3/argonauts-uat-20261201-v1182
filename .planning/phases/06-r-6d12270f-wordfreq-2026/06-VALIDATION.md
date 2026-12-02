@@ -23,6 +23,20 @@ created: "2026-12-03"
 
 この工程内で既存試験を再実行する場合のみ `.planning/research/06-test-tmp` を専用TMPDIR/basetempとして使い、製品コード・試験を編集しない。将来の実装工程の試験はその工程の許可範囲を使う。
 
+## 全回帰の副作用・供給網前提
+
+Full suiteは既存 `tests/test_version_distribution.py` を除外しない。これは製品CLIの外部連携追加ではなく、既存配布契約の試験用副作用である。新しい実行依存なしとbuild/installなしを同一視しない。
+
+- 現物根拠: 同file 19-25行のclean_environment、39-75行のbuild_wheel/wheel_install、108行以降の通常試験、160-162行のnormalized_install。module-scope fixtureは専用tmp_path_factory配下へwordfreq/とpyproject.tomlをコピーし、source/wheels/siteとbackend生成物を書き込む。既存実行環境やrepo本体へinstallするものではない。通常CLI試験にもtmp入力生成・subprocessがあり、PYTHONDONTWRITEBYTECODE/no:cacheproviderだけで全試験が副作用なしになるわけではない。
+- buildは `uv build --wheel --python sys.executable --out-dir … --no-config --no-cache --default-index https://pypi.org/simple`。既存 `setuptools>=61` / `setuptools.build_meta` の隔離環境への解決/導入とbuild backend実行があり、公式PyPIおよび配布artifact取得先へのnetworkが必要になり得る（cache無効、offline保証なし）。clean_environmentはPYTHON*/UV_*/PIP_*を除去し、UV_PYTHON_DOWNLOADS=never。既存uv/対象Pythonが必要で、自動runtime downloadに代替しない。
+- installは生成したローカルwheelの正確なパスを `uv pip install --python sys.executable --target site --no-deps --no-index --no-config --no-cache` へ渡す。外部同名wordfreqの取得、公開配布、永続環境導入、依存追加/版固定はしない。build/install各timeout120秒、CLI各10秒は既存fixtureの境界であり、本計画が試験時間を実測した主張ではない。
+- 既存承認の直接根拠: `.planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-04-SUMMARY.md` 66-74行と同dir `04-VALIDATION.md` 89-97/142/150行。保存済み人の原応答は「setuptoolsの公式取得元とSUS理由を確認し、隔離build/installを承認」。対象は既存backendによる隔離コピー内ローカルwheel検証のみ。同scopeの再利用を既存04-VALIDATIONが明記する。Phase04 D-11〜13、Phase05 D-16、Phase06 D-09の既存回帰維持と新規依存禁止に整合する。Phase06で新たな人間承認を得たとは記録しない。
+- T-06-SC: 実行者はFullの前に上記原応答・対象package/用途・現物fixture・公式取得元・専用一時領域・network可否を照合する。setuptoolsのSUS / unknown-downloadsは維持し、無条件のpackage安全認定としない。新package、用途拡大、承認根拠不確認なら解決/導入前にblocking-humanで停止し、既存監査を参照/必要な監査を追加する。networkまたはtoolが使えなければ未実行理由を報告してFull未完了とする。配布試験の削除/除外、失敗のskip化、別indexへの切替で合格にしない。計画工程では上記body/build/install/networkを実行しない。
+
+## 計画時のコマンドvalidate-only実測（revision 1）
+
+`node .planning/phases/06-r-6d12270f-wordfreq-2026/06-revision-checks.cjs` は各taskのexact automated bodyをデータとして `bash -n` のstdinへ渡す。実測は全6コマンドexit 0、stdout/stderrとも空。shell層だけをVALIDATEDとし、各verifyのfails_when後へ記録した。pytest自体・収集・fixture・試験bodyは実行しない。現物2試験ファイルの読取りで新12symbolの未存在を確認し、各task W0で作成するtarget body/collectionは具体的symbolを示してUNVALIDATABLEと併記した。既存ファイルの存在やfailure-direction probeを未来の試験検証に代用しない。Per-Task Statusはpending、draft/falseを維持する。
+
 ## Sampling Rate
 
 - 各タスク：対象のunit/CLI試験、タスクcommit後にQuick。
@@ -33,13 +47,20 @@ created: "2026-12-03"
 
 ## Per-Task Verification Map
 
-計画確定時にplannerが実際のTask ID、Threat Ref、具体的なtest nodeへ同期する。
+実Task IDとPLANのautomatedを同期済み。既存ファイルはgit ls-filesで確認したが、列挙する新symbolはまだ未作成。各taskのW0/REDで作成し、収集を確認してから検証する。計画時に試験実行はしていない。
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| tracer（仮） | 01 | 1 | REQ-06, REQ-07 | 確定時採番 | CLIだけが正規化後選別を合成、FILE除外維持 | unit/integration | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_aggregator.py tests/test_cli.py -q -p no:cacheprovider` | 既存ファイル、新ケースはW0 | pending |
-| Unicode/出力（仮） | 確定時採番 | tracer後 | REQ-06, REQ-07 | 確定時採番 | 数字分岐・再正規化なし、bytes契約 | unit/integration | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_tokenizer.py tests/test_aggregator.py tests/test_cli.py -q -p no:cacheprovider` | 新ケースはW0 | pending |
-| CLI境界（仮） | 確定時採番 | tracer後 | REQ-06 | 確定時採番 | 引数/help時無取得、stdout結果混入なし | integration/spy | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py -q -p no:cacheprovider` | 新ケースはW0 | pending |
+| 06-01-01 | 06-01 | 1 | REQ-06, REQ-07 | T-06-01, T-06-SC | 実取得から短語/数字/FILE併用を両形式へ接続 | e2e tracer | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_short_tracer_outputs -q -p no:cacheprovider` | ファイル既存、新nodeは本task W0 | pending |
+| 06-01-02 | 06-01 | 1 | REQ-06, REQ-07 | T-06-01, T-06-02 | 遅延単一走査/非破壊・任意/反復/top | unit/integration | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_aggregator.py tests/test_cli.py -q -p no:cacheprovider` | 新test_short_filter_contract/test_short_filter_lazy_once/test_short_filter_purity_and_isolation/test_short_option_and_top_contractをW0追加 | pending |
+| 06-02-01 | 06-02 | 2 | REQ-06, REQ-07 | T-06-03 | casefold後長さ・数字表記保持、再抽出なし | e2e tracer + matrix | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_short_unicode_json_tracer tests/test_cli.py::test_short_unicode_numeric_matrix -q -p no:cacheprovider` | ファイル既存、新nodeは本task W0 | pending |
+| 06-02-02 | 06-02 | 2 | REQ-06, REQ-07 | T-06-04 | strict bytes/空結果/ASCII escape、stderr空 | integration/regression | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_short_output_bytes_matrix tests/test_tokenizer.py -q -p no:cacheprovider` | 新matrixはW0、tokenizer既存 | pending |
+| 06-03-01 | 06-03 | 3 | REQ-06, REQ-07 | T-06-05, T-06-06 | 取得前argv検証、失敗stdout空、本文1/FILE2 | e2e tracer + spy | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_short_input_failure_tracer tests/test_cli.py::test_short_argument_and_input_matrix -q -p no:cacheprovider` | ファイル既存、新nodeは本task W0 | pending |
+| 06-03-02 | 06-03 | 3 | REQ-06, REQ-07 | T-06-05, T-06-06, T-06-07, T-06-SC | help/alias/version非取得、既存source/全回帰 | integration/spy | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py -q -p no:cacheprovider` | test_short_help_and_alias_contract/test_short_version_compatibilityをW0追加 | pending |
+
+各planの先頭tracer（06-01-01/06-02-01/06-03-01）は単独GREENを確認してから同planの行列や後続taskへ進む。各wave終端とphase gateはFull suite commandを実行。全automated直後のfails_whenは非ゼロ・0件収集・新node/param信号欠落を不合格とする。REDを要求する先頭実装は未実装契約の実失敗が必要で、収集エラーを成功にしない。既にGREENの試験拡張に偽REDを作らない。
+
+全正本Scenario→Task/新symbolは06-SOURCE-AUDIT.mdへ同期。Security ASVS L1/high blockは各PLANのthreat_modelへ同期し、T-06-01〜07はphase全体で一意、T-06-SCのみ予約共有。high T-06-05/06の証拠がない限り安全性合格にしない。
 
 ## Wave 0 Requirements
 
@@ -51,6 +72,11 @@ created: "2026-12-03"
 ## Manual-Only Verifications
 
 新機能の動作契約は自動検証可能。PRDの任意選択に関する未確認仮定の来歴と、Phase04/05の既存人間確認待ちは別管理し、試験合格で受容済みに変えない。
+
+- E-06-01/02: REQ-06/07のedge-probeは両方unclassified/unresolved、verification=null。正本のbehavior試験を計画しても分類済みにはしない（flagged assumptions）。
+- P-06-01/02: 06-01/03のmust_haves.prohibitionsは公式projectProhibitionsによるdescriptor-less unresolved。dispositionは両方unverified/flagged=true。check_*を創作せず後続人間レビューへ引き継ぐ。
+- PRD A1: 任意選択と未指定互換の採用時再確認の来歴を保持、追加承認済みとはしない。aliasのG2回答は確定済みで再質問しない。
+- 各flagの根拠、no-silent-dropの対応、全OpenSpecシナリオ対照は06-SOURCE-AUDIT.mdを参照。
 
 ## Validation Sign-Off
 

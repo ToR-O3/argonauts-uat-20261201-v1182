@@ -1,15 +1,15 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 05
-current_phase_name: wordfreq --exclude FILE
-status: executing
-stopped_at: Completed 05-04-PLAN.md; independent phase verification pending; historical human flags retained
-last_updated: "2026-12-02T15:00:25Z"
-state_head: 71efa8b
+current_phase: 06
+current_phase_name: r-6d12270f wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。
+status: ready_to_execute
+stopped_at: Phase06 planning complete; plan checker passed; implementation not started; historical human flags retained
+last_updated: "2026-12-02T17:40:46.416Z"
+state_head: b65badd338160af99d4ea083be37c4afe9e1e47f
 progress:
-  total_phases: 2
+  total_phases: 3
   completed_phases: 0
-  total_plans: 11
+  total_plans: 14
   completed_plans: 11
   percent: 0
 ---
@@ -22,9 +22,13 @@ See: .planning/PROJECT.md
 
 ## Current Position
 
-Phase: 05 (wordfreq --exclude FILE) — EXECUTING
-Plan: 4 of 4
-Status: Plan execution finished; independent phase verification pending (not phase acceptance)
+Phase: 06 (r-6d12270f wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。) — READY TO EXECUTE
+Plan: 0 of 3
+Status: Phase06 planning complete; independent plan checker passed; implementation not started and not authorized by this planning result
+
+Phase06: 3 plans / 6 tasks / 3 waves. REQ-06/07 covered. G2回答により既存--exclude FILEを優先し、短語aliasとしての--exclude/--ex期待だけを置換。独立checkerの2警告を修正し、iteration 2でBLOCKER/WARNING 0。計画のみで停止し、実装・受容・公開へ進まない。PRD A1、edge未分類2件、prohibition未検証2件、Phase04/05の人間確認待ちは保持。
+
+以下はPhase05の履歴であり、Phase06の実装実績ではない。
 
 05-01 completed (2/2 tasks; 393 tests passed). 05-02 completed (2/2 tasks; 82 additional test-only cases; 475 tests passed). 05-03 completed (2/2 tasks; acquisition/diagnostic test-only coverage; 543 tests passed, no skips). 05-04 completed (2/2 tasks; 60 additional test-only cases; 603 tests passed, no skips). Implementation start is authorized by the explicit human answer citing approval bb311407b680cba47b97bac974a30b73672045ea; this does not accept Phase 04. Independent Phase05 verification/review, publication, and phase completion were not run. README/help meaning checks and Phase05 fallback edge3/prohibition2 remain pending.
 
@@ -54,7 +58,7 @@ Progress: [░░░░░░░░░░] 0%
 ## Session
 
 **Last session:** 2026-12-02T15:00:25Z
-**Stopped at:** Completed 05-04-PLAN.md; independent phase verification pending; historical human flags retained
+**Stopped at:** Phase06 planning complete; plan checker passed; implementation not started; historical human flags retained
 **Resume file:** None
 
 ## Decisions
