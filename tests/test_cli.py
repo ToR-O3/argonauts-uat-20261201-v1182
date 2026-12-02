@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
+import stat
 import subprocess
 import sys
 import tomllib
@@ -112,6 +114,78 @@ def test_version_source_tracer():
     assert result.stdout == b"wordfreq 0.1.0\n"
     assert result.stderr == b""
     assert result.returncode == 0
+
+
+@pytest.mark.parametrize("kind", [
+    "regular", "symlink", "broken", "directory", "fifo", "device", "socket",
+])
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_exclude_acquisition_matrix(tmp_path, monkeypatch, kind, output_format):
+    path = tmp_path / "input.txt"
+    exclusion = tmp_path / "exclude.txt"
+    input_data, exclusion_data = b"apple apple pear", b"\xef\xbb\xbfAPPLE\r\n"
+    path.write_bytes(input_data)
+    exclusion.write_bytes(exclusion_data)
+    target = exclusion
+    sock = None
+    if kind == "symlink":
+        target = tmp_path / "link"
+        target.symlink_to(exclusion)
+    elif kind == "broken":
+        target = tmp_path / "broken"
+        target.symlink_to(tmp_path / "absent")
+    elif kind == "directory":
+        target = tmp_path
+    elif kind == "fifo":
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("os.mkfifo unavailable; source mock-fifo remains covered")
+        target = tmp_path / "fifo"
+        os.mkfifo(target)
+    elif kind == "device":
+        target = Path("/dev/zero")
+        if not target.exists() or not stat.S_ISCHR(target.stat().st_mode):
+            pytest.skip("/dev/zero character device unavailable; source mock-char remains covered")
+    elif kind == "socket":
+        if not hasattr(socket, "AF_UNIX"):
+            pytest.skip("Unix sockets unavailable; source mock-socket remains covered")
+        target = tmp_path / "socket"
+        sock = socket.socket(socket.AF_UNIX)
+        with monkeypatch.context() as patcher:
+            patcher.chdir(tmp_path)
+            sock.bind(target.name)
+    try:
+        args = [str(path), "--exclude", str(target), "--format", output_format]
+        if kind == "fifo":
+            process = subprocess.Popen([sys.executable, "-m", "wordfreq", *args],
+                                       cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                stdout, stderr = process.communicate(timeout=3)
+                result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=3)
+        else:
+            result = run_cli_bytes(*args)
+        if kind in ("regular", "symlink"):
+            expected = (b"1\tpear\n" if output_format == "text" else
+                        b'[{"word": "pear", "count": 1}]\n')
+            assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+        else:
+            assert result.returncode == 2
+            assert result.stdout == b""
+            assert b"exclusion file" in result.stderr
+            assert os.fsencode(target) in result.stderr
+            reason = b"No such file" if kind == "broken" else b"not a regular file"
+            assert reason in result.stderr
+            assert b"Traceback" not in result.stderr
+        assert path.read_bytes() == input_data
+        assert exclusion.read_bytes() == exclusion_data
+    finally:
+        if sock is not None:
+            sock.close()
+        if kind in ("fifo", "socket"):
+            target.unlink(missing_ok=True)
 
 
 # Every incomplete long spelling, plus unsupported valued/short spellings.
