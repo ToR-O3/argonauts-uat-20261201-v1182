@@ -120,7 +120,7 @@ def test_version_source_tracer():
     "regular", "symlink", "broken", "directory", "fifo", "device", "socket",
 ])
 @pytest.mark.parametrize("output_format", ["text", "json"])
-def test_exclude_acquisition_matrix(tmp_path, monkeypatch, kind, output_format):
+def test_exclude_acquisition_matrix(tmp_path, monkeypatch, capsysbinary, kind, output_format):
     path = tmp_path / "input.txt"
     exclusion = tmp_path / "exclude.txt"
     input_data, exclusion_data = b"apple apple pear", b"\xef\xbb\xbfAPPLE\r\n"
@@ -179,6 +179,26 @@ def test_exclude_acquisition_matrix(tmp_path, monkeypatch, kind, output_format):
             reason = b"No such file" if kind == "broken" else b"not a regular file"
             assert reason in result.stderr
             assert b"Traceback" not in result.stderr
+            from wordfreq import __main__ as cli
+
+            downstream = []
+
+            def forbidden(*args, **kwargs):
+                downstream.append(True)
+                raise AssertionError("special exclusion failure must stop before input/pipeline")
+
+            with monkeypatch.context() as patcher:
+                patcher.setattr(cli.FileSource, "read_text", forbidden)
+                for name in ("iter_exclusion_words", "iter_tokens", "count_words", "top_words",
+                             "format_text", "format_json"):
+                    patcher.setattr(cli, name, forbidden)
+                with pytest.raises(SystemExit) as caught:
+                    cli.main(args)
+            captured = capsysbinary.readouterr()
+            assert (caught.value.code, captured.out, captured.err) == (
+                2, b"", result.stderr
+            )
+            assert downstream == []
         assert path.read_bytes() == input_data
         assert exclusion.read_bytes() == exclusion_data
     finally:
@@ -186,6 +206,162 @@ def test_exclude_acquisition_matrix(tmp_path, monkeypatch, kind, output_format):
             sock.close()
         if kind in ("fifo", "socket"):
             target.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("case", [
+    "exclude-missing", "directory", "permission-real", "permission-injected", "decode",
+    "both-missing", "same-path", "same-path-without-exclude", "input-missing", "top-zero",
+    "success-order",
+])
+def test_exclude_failure_order(tmp_path, monkeypatch, capsysbinary, case):
+    from wordfreq import __main__ as cli, sources
+
+    path = tmp_path / "input.txt"
+    exclusion = tmp_path / "exclude.txt"
+    input_data, exclusion_data = b"apple apple pear", b"apple\n"
+    path.write_bytes(input_data)
+    exclusion.write_bytes(exclusion_data)
+    expected_code, reason = 2, b"No such file"
+    if case == "exclude-missing":
+        exclusion.unlink()
+    elif case == "directory":
+        exclusion.unlink()
+        exclusion.mkdir()
+        reason = b"not a regular file"
+    elif case == "permission-real":
+        exclusion.chmod(0)
+        reason = b"Permission denied"
+    elif case == "permission-injected":
+        reason = b"injected permission denied"
+    elif case == "decode":
+        exclusion_data = b"\xff"
+        exclusion.write_bytes(exclusion_data)
+        reason = b"decode"
+    elif case == "both-missing":
+        path.unlink()
+        exclusion.unlink()
+    elif case in ("same-path", "same-path-without-exclude"):
+        path.unlink()
+        exclusion = path
+        if case == "same-path-without-exclude":
+            expected_code = 1
+    elif case == "input-missing":
+        path.unlink()
+        expected_code = 1
+    elif case == "top-zero":
+        exclusion.unlink()
+        reason = b"--top must be >= 1"
+    else:
+        expected_code, reason = 0, b""
+    args = [str(path)]
+    if case != "same-path-without-exclude":
+        args.extend(["--exclude", str(exclusion)])
+    if case == "top-zero":
+        args.extend(["--top", "0"])
+    calls, downstream, filesystem_calls = [], [], []
+    original_exclusion, original_input = cli.ExclusionFileSource.read_text, cli.FileSource.read_text
+
+    def read_exclusion(source):
+        assert calls == []
+        calls.append("exclude")
+        return original_exclusion(source)
+
+    def read_input(source):
+        assert calls == ([] if case == "same-path-without-exclude" else ["exclude"])
+        calls.append("input")
+        return original_input(source)
+
+    def forbidden_pipeline(*args, **kwargs):
+        downstream.append(True)
+        raise AssertionError("failed acquisition must not tokenize/count/format/output")
+
+    def forbidden_io(*args, **kwargs):
+        filesystem_calls.append(True)
+        raise AssertionError("top validation must precede stat/open")
+
+    original_stat, original_open = sources.os.stat, sources.os.open
+
+    def guarded_stat(name, *args, **kwargs):
+        if os.fspath(name) in (str(path), str(exclusion)):
+            return forbidden_io(name, *args, **kwargs)
+        return original_stat(name, *args, **kwargs)
+
+    def guarded_open(name, *args, **kwargs):
+        if os.fspath(name) in (str(path), str(exclusion)):
+            return forbidden_io(name, *args, **kwargs)
+        return original_open(name, *args, **kwargs)
+
+    def denied_open(*args, **kwargs):
+        raise PermissionError("injected permission denied")
+
+    def assert_result(code, stdout, stderr):
+        assert code == expected_code
+        if expected_code == 0:
+            assert (stdout, stderr) == (b"1\tpear\n", b"")
+            return
+        assert stdout == b""
+        assert b"Traceback" not in stderr
+        assert reason in stderr
+        assert b"apple apple pear" not in stderr
+        if case == "top-zero":
+            assert b"exclusion file" not in stderr
+        else:
+            target = path if expected_code == 1 else exclusion
+            assert os.fsencode(target) in stderr
+            assert (b"exclusion file" in stderr) == (expected_code == 2)
+            if case == "both-missing":
+                assert os.fsencode(path) not in stderr
+
+    try:
+        if case == "permission-real" and os.access(exclusion, os.R_OK):
+            pytest.skip("current user bypasses chmod denial; injected permission path is separate")
+        if case == "permission-injected":
+            code = '''
+import sys
+from wordfreq import sources, __main__ as cli
+def denied(*args, **kwargs):
+    raise PermissionError("injected permission denied")
+sources.os.open = denied
+cli.main(sys.argv[1:])
+'''
+            result = subprocess.run([sys.executable, "-c", code, *args], cwd=ROOT,
+                                    capture_output=True, timeout=10)
+        else:
+            result = run_cli_bytes(*args)
+        assert_result(result.returncode, result.stdout, result.stderr)
+        # Real source methods remain active: only observe boundaries and forbid
+        # reaching input/pure stages after errors. This also verifies actual order.
+        with monkeypatch.context() as patcher:
+            patcher.setattr(cli.ExclusionFileSource, "read_text", read_exclusion)
+            patcher.setattr(cli.FileSource, "read_text", read_input)
+            if expected_code != 0:
+                for name in ("iter_tokens", "count_words", "top_words", "format_text", "format_json"):
+                    patcher.setattr(cli, name, forbidden_pipeline)
+            if expected_code == 2 and case != "top-zero":
+                patcher.setattr(cli, "iter_exclusion_words", forbidden_pipeline)
+            if case == "top-zero":
+                patcher.setattr(sources.os, "stat", guarded_stat)
+                patcher.setattr(sources.os, "open", guarded_open)
+                patcher.setattr(sources, "open", forbidden_io, raising=False)
+            elif case == "permission-injected":
+                patcher.setattr(sources.os, "open", denied_open)
+            with pytest.raises(SystemExit) as caught:
+                cli.main(args)
+        captured = capsysbinary.readouterr()
+        assert_result(caught.value.code, captured.out, captured.err)
+        expected_calls = ([] if case == "top-zero" else ["input"]
+                          if case == "same-path-without-exclude" else ["exclude", "input"]
+                          if case in ("input-missing", "success-order") else ["exclude"])
+        assert calls == expected_calls
+        assert downstream == []
+        assert filesystem_calls == []
+    finally:
+        if case == "permission-real":
+            exclusion.chmod(0o600)
+    if path.is_file():
+        assert path.read_bytes() == input_data
+    if exclusion.is_file():
+        assert exclusion.read_bytes() == exclusion_data
 
 
 # Every incomplete long spelling, plus unsupported valued/short spellings.

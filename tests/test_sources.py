@@ -285,3 +285,77 @@ else: raise AssertionError("descriptor leaked")
             sock.close()
         if kind in ("fifo", "socket"):
             path.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("kind", [
+    "missing", "directory", "permission-real", "permission-stat", "permission-open",
+    "oserror-stat", "oserror-open", "oserror-read", "invalid-utf8", "truncated-utf8",
+    "overlong-utf8", "surrogate-utf8", "bom-invalid-utf8",
+])
+def test_exclusion_source_errors(tmp_path, monkeypatch, kind):
+    from wordfreq import sources
+
+    path = tmp_path / "exclude.txt"
+    data = b"private-content\n"
+    path.write_bytes(data)
+    expected_type, reason = OSError, "injected I/O failure"
+    injected = None
+    if kind == "missing":
+        path.unlink()
+        expected_type, reason = FileNotFoundError, "No such file"
+    elif kind == "directory":
+        path.unlink()
+        path.mkdir()
+        reason = "not a regular file"
+    elif kind == "permission-real":
+        path.chmod(0)
+        expected_type, reason = PermissionError, "Permission denied"
+    elif kind.startswith("permission-"):
+        expected_type, reason = PermissionError, "injected permission denied"
+        injected = PermissionError(reason)
+    elif kind.startswith("oserror-"):
+        injected = OSError(reason)
+    else:
+        data = {"invalid-utf8": b"\xff", "truncated-utf8": b"\xe3\x81",
+                "overlong-utf8": b"\xc0\xaf", "surrogate-utf8": b"\xed\xa0\x80",
+                "bom-invalid-utf8": b"\xef\xbb\xbf\xff"}[kind]
+        path.write_bytes(data)
+        expected_type, reason = UnicodeDecodeError, "decode"
+
+    def denied(*args, **kwargs):
+        assert injected is not None
+        raise injected
+
+    class FailedReader:
+        def __enter__(self):
+            return self
+
+        def read(self):
+            assert injected is not None
+            raise injected
+
+        def __exit__(self, *args):
+            return False
+
+    try:
+        if kind == "permission-real" and os.access(path, os.R_OK):
+            pytest.skip("current user bypasses chmod read denial; injected PermissionError is separate")
+        with monkeypatch.context() as patcher:
+            if kind.endswith("-stat"):
+                patcher.setattr(sources.os, "stat", denied)
+            elif kind.endswith("-open"):
+                patcher.setattr(sources.os, "open", denied)
+            elif kind == "oserror-read":
+                patcher.setattr(sources, "open", lambda *a, **k: FailedReader(), raising=False)
+            with pytest.raises(sources.InputError) as caught:
+                sources.ExclusionFileSource(str(path)).read_text()
+        assert str(path) in str(caught.value)
+        assert reason in str(caught.value)
+        assert isinstance(caught.value.__cause__, expected_type)
+        if injected is not None:
+            assert caught.value.__cause__ is injected
+    finally:
+        if kind == "permission-real":
+            path.chmod(0o600)
+    if kind not in ("missing", "directory"):
+        assert path.read_bytes() == data
