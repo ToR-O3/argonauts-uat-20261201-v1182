@@ -1,9 +1,9 @@
 ---
 phase: "04"
 slug: "r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml"
-status: draft
+status: validated
 nyquist_compliant: false
-wave_0_complete: false
+wave_0_complete: true
 created: "2026-12-02"
 ---
 
@@ -35,16 +35,16 @@ task/脅威の割当を以下に確定。すべて将来実行の対象であり
 
 | Task ID | Requirement | Secure Behavior | Test Type | Automated Target（上記prefix/suffix） | File Exists | Threat Ref | Status |
 |---|---|---|---|---|---|---|---|
-| 04-01-01 | REQ-01 | 実source CLI→resolver→bytes/LF→終了、所有分類先行 | subprocess/unit | `tests/test_cli.py::test_version_source_tracer tests/test_versioning.py` | CLI既存、新test/versioningはtask内作成 | T-04-01/02 | pending |
-| 04-01-02 | REQ-01 | TOML/別cwd/別配布/所有全破損をfail-closed、診断1行 | unit/source subprocess | `tests/test_versioning.py tests/test_cli.py` | W0/既存 | T-04-01/02/03 | pending |
-| 04-02-01 | REQ-01 | 全argv優先/終端/非対応、入力禁止子process・実FIFO timeout | subprocess/unit | `tests/test_cli.py -k version` | file既存、新ケースtask内作成 | T-04-04 | pending |
-| 04-02-02 | REQ-02 / REQ-01 | 長短help/取得遅延/旧一意省略形/既存回帰 | subprocess/unit | `tests/test_cli.py` | file既存、新ケースtask内作成 | T-04-04 | pending |
-| 04-03-01 | REQ-01 | write/flush/closed/short/None/stderr/cleanup障害 | stream/unit/subprocess | `tests/test_version_output.py tests/test_cli.py` | outputはtask内作成 | T-04-05/06 | pending |
-| 04-03-02 | REQ-01 | 実pipe shutdownとCRLF再現対照、証拠種別区別 | real pipe/stream | `tests/test_version_output.py -k 'pipe_shutdown or newline'` | 前taskで作成 | T-04-05/06 | pending |
-| 04-04-01 | REQ-01 | 導入前監査根拠の追記、build/installなし | docs | `git diff --check -- .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-VALIDATION.md`（pytest対象ではない） | 既存 | T-04-07/SC | pending |
-| 04-04-02 | REQ-01 | SUS setuptoolsを人が明示承認するまで解決/導入前停止 | blocking-human | 同docs diff検査＋人の原応答が必須、automated 0だけでは未通過 | 既存 | T-04-07/SC | pending |
-| 04-05-01 | REQ-01 | 実wheel build/install/所有照合、TOMLなし/異cwd | packaging/subprocess | `tests/test_version_distribution.py` | task内作成、04-04承認必須 | T-04-08/09/SC | pending |
-| 04-05-02 | REQ-01 / REQ-02 | source未正規化/wheel正規化/別配布/所有破損、追加全要求＋既存全suite | full integration | `tests` | 全新対象は先行taskで作成 | T-04-01〜09/SC | pending |
+| 04-01-01 | REQ-01 | 実source CLI→resolver→bytes/LF→終了、所有分類先行 | subprocess/unit | `tests/test_cli.py::test_version_source_tracer tests/test_versioning.py` | CLI既存、新test/versioningはtask内作成 | T-04-01/02 | verified (2026-12-02; 下記再監査参照) |
+| 04-01-02 | REQ-01 | TOML/別cwd/別配布/所有全破損をfail-closed、診断1行 | unit/source subprocess | `tests/test_versioning.py tests/test_cli.py` | W0/既存 | T-04-01/02/03 | verified (2026-12-02; 下記再監査参照) |
+| 04-02-01 | REQ-01 | 全argv優先/終端/非対応、入力禁止子process・実FIFO timeout | subprocess/unit | `tests/test_cli.py -k version` | file既存、新ケースtask内作成 | T-04-04 | verified (2026-12-02; 下記再監査参照) |
+| 04-02-02 | REQ-02 / REQ-01 | 長短help/取得遅延/旧一意省略形/既存回帰 | subprocess/unit | `tests/test_cli.py` | file既存、新ケースtask内作成 | T-04-04 | verified (2026-12-02; 下記再監査参照) |
+| 04-03-01 | REQ-01 | write/flush/closed/short/None/stderr/cleanup障害 | stream/unit/subprocess | `tests/test_version_output.py tests/test_cli.py` | outputはtask内作成 | T-04-05/06 | verified (2026-12-02; 下記再監査参照) |
+| 04-03-02 | REQ-01 | 実pipe shutdownとCRLF再現対照、証拠種別区別 | real pipe/stream | `tests/test_version_output.py -k 'pipe_shutdown or newline'` | 前taskで作成 | T-04-05/06 | verified (2026-12-02; 下記再監査参照) |
+| 04-04-01 | REQ-01 | 導入前監査根拠の追記、build/installなし | docs | `git diff --check -- .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-VALIDATION.md`（pytest対象ではない） | 既存 | T-04-07/SC | verified (2026-12-02; 下記再監査参照) |
+| 04-04-02 | REQ-01 | SUS setuptoolsを人が明示承認するまで解決/導入前停止 | blocking-human | 同docs diff検査＋人の原応答が必須、automated 0だけでは未通過 | 既存 | T-04-07/SC | verified (2026-12-02; 下記再監査参照) |
+| 04-05-01 | REQ-01 | 実wheel build/install/所有照合、TOMLなし/異cwd | packaging/subprocess | `tests/test_version_distribution.py` | task内作成、04-04承認必須 | T-04-08/09/SC | verified (2026-12-02; 下記再監査参照) |
+| 04-05-02 | REQ-01 / REQ-02 | source未正規化/wheel正規化/別配布/所有破損、追加全要求＋既存全suite | full integration | `tests` | 全新対象は先行taskで作成 | T-04-01〜09/SC | verified (2026-12-02; 下記再監査参照) |
 
 各command直後のPLAN内fails_whenに非0/0件収集/契約違反を定義。必須群のskip/xfailと未承認build/installは合格にしない。timeoutはCLI 10秒、FIFO 3秒、pipe 5秒、build/install各120秒、full runner上限600秒。実測件数/時間は実行SUMMARYに残す。01/02のone-wayはD-02〜04とAD-101/103で人が既に固定した公開契約のため新規decision checkpoint不要（構造検査warningはこの根拠で説明）。
 
@@ -95,3 +95,32 @@ task/脅威の割当を以下に確定。すべて将来実行の対象であり
 - **setuptools [WARNING: flagged as suspicious — verify before using.] / Verdict=SUS / reason=unknown-downloads は変更しない。** 人の信頼判断は自動package判定のOKへの昇格ではない。
 - この04-04ではbackend import/setup実行・依存解決/導入・build/install・wheel機能試験を一切実行していない。**A1はASSUMED（未検証）、wheel機能合格はpending、REQ-01は未完了**。D-11/D-12の実wheelと全要求試験を省略しない。
 - `git diff --check -- .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-VALIDATION.md` は文書衛生だけの検査。04-04の承認記録完了と機能試験合格は別である。04-05の承認前提は満たされたが、04-03/04-05自体は未実行であり、本継続では開始しない。
+
+## 2026-12-02 — validate-phase 再監査（現在の判定）
+
+冒頭本文・Wave 0チェックリスト・Approvalおよび04-04節のpendingは各記録時点の履歴。現在の実行状態は本節と更新済みPer-Task Mapによる。機能追加や承認済み要求・仕様・設計の変更はない。
+
+- 公式phase-plan-index: 全5計画にSUMMARYあり、incomplete=[]。all-summarizedはdecision=resume-at-gates / status=missing。4 wavesの実装は完了、独立phase verifierはまだ未実行。
+- task map全10行をPLANのautomated/fails_when、SUMMARY coverage、現物の試験と照合。新規3試験ファイルと版bytes helperは実在し、空stubではない。04-04の2行は文書衛生と保存済み人間承認の照合であり自動機能試験ではない。
+- 実再実行: `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests -q -p no:cacheprovider` → **325 passed in 10.97s**, exit 0。wheel build/install・stream・FIFO・既存集計を含み、skip/xfail表示なし。quick/full過去実測と上限は各SUMMARYに保持。watch modeなし。正常wheelが既存GREENだったtaskを偽REDと扱わない。
+- 04-05の実wheel成功によりA1のbuild可能性はこの環境に限り実証済み。setuptoolsのSUS / unknown-downloadsは維持し、人の限定承認とpackage安全性の認定を区別する。
+- Step 4の質問と選択肢は `.argonauts-line/framework-answers.json` `[1].answers[0]` と一致。人の原応答 **「Skip — mark manual-only」** に従い、以下4件をmanual-onlyへ移す。仕様や未分類根拠をモデルが解決済みにしない。
+
+### Manual-Only 追加（未検証flagを保持）
+
+| Behavior / Flag | Requirement | Why Manual | Test Instructions |
+|---|---|---|---|
+| E-04-01 spec-less unclassified / unresolved | REQ-01 | 人/検証器の明示確認対象。自動試験を分類判断に代用しない | 既存要求とOpenSpecの対応を人が照合し、分類根拠を確認する |
+| E-04-02 spec-less unclassified / unresolved | REQ-02 | 同上 | help要求と承認済み範囲を人が照合する |
+| descriptor-less flagged-unverified: helpを未承認support/distribution保証へ広げない | REQ-02 | 保証範囲の証拠判断 | helpは版確認方法だけを案内し、新OS/Python対応・公開配布保証の主張がないことを確認する |
+| descriptor-less flagged-unverified: POSIX/CRLF再現をnative Windows実測と称さない | REQ-01 | 証拠種別の人間確認 | SUMMARYのWindows改行変換stream再現（POSIX上）という限定と試験根拠を照合する。native Windows実測を実施済みとしない |
+
+**現在のSign-Off: VALIDATED (PARTIAL)。** 公開機能の自動試験はGREEN、承認gateは実応答に基づく。上記4件はmanual-only / flagged-unverifiedのままなのでnyquist_compliant=false。human acceptance・phase完了・次工程開始を意味しない。
+
+## Validation Audit 2026-12-02
+
+| Metric | Count |
+|---|---|
+| Gaps found | 4 |
+| Resolved | 0 |
+| Escalated | 4 |
