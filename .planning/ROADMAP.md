@@ -11,7 +11,7 @@
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 4. r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定 | 7/7 | In Progress | - |
-| 5. r-f410a419 wordfreq に --exclude FILE の選択肢を足す。FILE には集計から外す単語を1行に1語で書く（空行と # で始まる行は読み飛ばす）。大文字と小文字は区別しない（今の集計と同じく小文字にそろえて比べる）。FILE が無 | 1/4 | In Progress | - |
+| 5. r-f410a419 wordfreq に --exclude FILE の選択肢を足す。FILE には集計から外す単語を1行に1語で書く（空行と # で始まる行は読み飛ばす）。大文字と小文字は区別しない（今の集計と同じく小文字にそろえて比べる）。FILE が無 | 2/4 | In Progress | - |
 
 ### Phase 4: r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定
 
@@ -45,14 +45,14 @@ Plans:
 **Goal:** wordfreq に --exclude FILE の選択肢を足す。FILE には集計から外す単語を1行に1語で書く（空行と # で始まる行は読み飛ばす）。大文字と小文字は区別しない（今の集計と同じく小文字にそろえて比べる）。FILE が無
 **Requirements**: REQ-03, REQ-04, REQ-05
 **Depends on:** Phase 4
-**Plans:** 1/4 plans executed
+**Plans:** 2/4 plans executed
 
 Plans:
 **Wave 1**
 - [x] 05-01-PLAN.md — Wave 1: 実CLI両形式tracer・静的help・README再現例
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 05-02-PLAN.md — Wave 2: 行全体・Unicode完全一致・除外後top・純粋段非破壊
+- [x] 05-02-PLAN.md — Wave 2: 行全体・Unicode完全一致・除外後top・純粋段非破壊
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 05-03-PLAN.md — Wave 3: raw取得・通常性/競合・役割別失敗と取得順
