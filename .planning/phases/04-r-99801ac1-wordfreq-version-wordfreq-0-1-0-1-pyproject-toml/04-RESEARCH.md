@@ -295,13 +295,15 @@ assert value == "01.02.003"
 
 その他の新しい互換性保証、規制義務、インフラ仮定は置いていない。A1は実行経路の未検証事項であり、採用済み製品決定へ昇格させない。[VERIFIED: 本研究の範囲 / 上記D-13]
 
-## Open Questions
+## Open Questions — RESOLVED（計画上の解決経路）
 
-- **製品判断を止める未決事項:** 今回の研究では見つからなかった。既存契約を緩和する提案はしない。[VERIFIED: 上記User Constraintsとcanonical仕様の照合]
-- **実行前のhuman gate:** 既存setuptoolsの導入が必要ならcheckpoint:human-verifyが必要。SUSの理由はunknown-downloadsで、registryと公式repoの対応は確認済みだが、規定の人間確認を代行しない。研究/計画作成自体の停止理由ではない。[VERIFIED: terminal legitimacy seam]
-- **通常wheelの成立:** 環境準備後に実wheelの生成/導入、files所有照合、正規化表示を確認するまで未検証。APIプローブやsynthetic dist-infoは代用不可。[ASSUMED: A1] [VERIFIED: 上記D-11,D-12]
-- **Windows証拠:** 現時点はCRLF再現streamのAPI実験のみ。製品側試験で同種のwrapperへ実出力helperを通すか、実機結果を取得して証拠種別を明記する。[VERIFIED: terminal newline probe; 上記D-12]
-- **資源破棄の詳細:** 実fdのEPIPE対処は観測済み、閉じたstream/filenoなし/cleanup失敗に対する製品helperの具体処理は未実装である。裁量内の実装詳細として障害注入で検証する。[VERIFIED: terminal pipe probe; 上記D-09,D-11]
+以下のRESOLVEDは、既存04-01〜05-PLAN.mdへの処理経路の割当が確定した状態だけを示す。実装・機能試験・通常wheelの成功や人間承認の成立ではない。実行結果は未検証、承認原応答はpendingのまま保持し、A1を実証済みに変更しない。
+
+- **製品判断を止める未決事項 — RESOLVED:** 今回の研究では見つからなかった。D-01〜D-13とcanonical仕様を変更せず04-01〜05へ割り当てた。既存契約を緩和する提案はしない。[VERIFIED: 上記User Constraintsとcanonical仕様の照合; 04-01-PLAN.md Multi-Source Coverage Audit]
+- **実行前のhuman gate — RESOLVED（計画）:** 04-04-01で導入なしの監査根拠を提示し、04-04-02のcheckpoint:human-verify（gate=blocking-human）で明示的人間承認の原応答を要求する経路を採用。SUS（unknown-downloads）は維持し、04-05-01のpreconditionが承認原記録を照合する。拒否・保留・無応答はbackend解決/導入前に実行停止。研究/計画作成では承認要求を起動せず、人間判断を代行しない。**実際の承認: pending**。[VERIFIED: terminal legitimacy seam; 04-04-PLAN.md tasks 04-04-01/02; 04-05-PLAN.md task 04-05-01]
+- **通常wheelの成立 — RESOLVED（計画）:** 04-04の承認後だけ04-05-01で既存setuptools backendをuv経由で隔離準備し、実wheel生成/ローカル導入/TOMLなし・別cwd実CLI/files所有照合を行う。04-05-02でbackend生成METADATAをoracleに正規化・破損・別配布と全suiteを検証する経路を採用。build不能はA1未成立のblockerとし、APIプローブやsynthetic dist-infoで代用しない。**実build/install・機能試験: 未実行、A1: ASSUMEDのまま**。[ASSUMED: A1] [VERIFIED: 上記D-11,D-12; 04-05-PLAN.md tasks 04-05-01/02]
+- **Windows証拠 — RESOLVED（計画）:** 04-03-02でCRLF変換TextIOWrapperへ実CLI helperを通し、対照text writeのCRLF化と版bytesのLFのみを別々にassertする経路を採用。SUMMARYの証拠種別は「Windows改行変換stream再現（POSIX上）」、04-05-02でもその区別を維持し、native Windows実測とは呼ばない。**製品helperの試験: 未作成・未実行**。研究のAPI実験は製品合格の代用ではない。[VERIFIED: terminal newline probe; 上記D-12; 04-03-PLAN.md task 04-03-02]
+- **資源破棄の詳細 — RESOLVED（計画）:** 04-03-01で_quiet_failed_stdoutへ資源処理を隔離し、実fdはdevnull+dup2を基準、closed/filenoなし/cleanup失敗/stderr障害は安全な破棄・参照差替えと障害注入で閉じる。04-03-02の競合のない実pipe子processで終了まで観測する経路を採用。親pytestのfdを破壊せず、診断・statusをD-09通り維持する。**具体処理と製品側試験: 未実装・未実行**。[VERIFIED: terminal pipe probe; 上記D-09,D-11; 04-03-PLAN.md tasks 04-03-01/02]
 
 ## Environment Availability
 
