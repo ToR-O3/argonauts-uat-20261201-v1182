@@ -75,3 +75,13 @@ task/脅威の割当を以下に確定。すべて将来実行の対象であり
 - [ ] nyquist_compliantは実行監査で確認した後だけtrueにする
 
 **Approval:** pending（計画用draft。機能検証は未実施）
+
+## 04-04-01 — 導入前監査の実行根拠（2026-12-02 UTC）
+
+- 読取り専用の公式資料取得（`web_extract`）: https://pypi.org/project/setuptools/ は setuptools 84.2.1 と Source `https://github.com/pypa/setuptools`、Documentation `https://setuptools.pypa.io/` を返した。https://github.com/pypa/setuptools は公式build system repositoryと記し、HomepageでPyPIへ、READMEで公式docsへ対応するリンクを返した。
+- 公式guide https://setuptools.pypa.io/en/latest/userguide/pyproject_config.html はpyproject対応を「New in 61.0.0」と記し、build-systemの `setuptools.build_meta` を案内する。資料の例は製品設定の変更指示として扱わない。現物 `pyproject.toml` は `setuptools>=61` / `setuptools.build_meta`、wordfreq `0.1.0`、実行依存 `[]` のまま。`git diff --exit-code -- pyproject.toml` はexit 0。
+- **setuptools [WARNING: flagged as suspicious — verify before using.] / Verdict=SUS / reason=unknown-downloads を維持。** 04-RESEARCH.mdのPackage Legitimacy Auditと照合した。公式の存在・repo一致だけでOKへ変更しない。取得結果にDownload Statsの数値も含まれたが、既存legitimacy seamのunknown-downloadsを解消した証拠とはせず、再判定・承認を代行しない。
+- 現環境の読取り専用確認: `command -v uv` → `/home/Yuki/.local/bin/uv`、`uv --version` → `uv 0.12.5 (x86_64-unknown-linux-gnu)`、`python3 --version` → `Python 3.14.9`。`python3 -B -m pip --version` → `No module named pip`、exit 1。対象venvのsite-packages一覧にはsetuptools本体・dist-infoがなく、pyvenv.cfgの `include-system-site-packages = false` を確認した。研究時未導入の記録を維持し、本taskでも導入していない。backend importは行っていない。
+- 実行制約: inline Pythonによる追加環境確認はtoolのscript-execution guardに拒否されたため実行せず、上記の単純なversion照会とファイル読取りに限定した。追加skill読込みも工程scope guardに拒否され、scopeを拡張していない。
+- 用途は04-05での隔離コピー内の実通常wheel検証のみ。backendの解決/導入、build/install、setup実行、外部同名wordfreqの取得は未実行。D-11/D-12の実wheel・全要求試験の必須性は維持し、**A1はASSUMED（未検証）、wheel機能合格はpending**。この監査は文書上の材料であり機能合格ではない。
+- 再開位置: **04-04-02 / human-verify / Gate: blocking-human / 承認pending（人の原応答なし）**。04-05は開始禁止。人が「setuptoolsの公式取得元とSUS理由を確認し、隔離build/installを承認」と明示する、または拒否/保留を伝えるまで停止。04-04を完了扱いにせず、完了SUMMARYは作成しない。
