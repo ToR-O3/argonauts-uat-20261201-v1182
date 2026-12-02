@@ -28,6 +28,72 @@ def run_cli_bytes(*args, cwd=ROOT, env=None):
     )
 
 
+@pytest.mark.parametrize("output_format,expected", [
+    ("text", b"3\tapple\n2\tbanana\n"),
+    ("json", b'[{"word": "apple", "count": 3}, {"word": "banana", "count": 2}]\n'),
+])
+def test_min_count_tracer_outputs(tmp_path, output_format, expected):
+    path = tmp_path / "input.txt"
+    data = b"apple apple apple banana banana cherry"
+    path.write_bytes(data)
+    result = run_cli_bytes(path, "--min-count", "2", "--top", "5", "--format", output_format)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
+def _min_count_readme_parts(readme):
+    import re
+
+    assert "## 使い方\n" in readme
+    assert "## Usage\n" in readme, "English Usage section is required"
+    usage = readme.split("## Usage\n", 1)[1].split("\n## ", 1)[0]
+    normalized = " ".join(usage.split())
+    for phrase in ("--min-count N", "default: 1", "exclude words with count < N",
+                   "keep count >= N", "N must be >= 1", "applied before top selection",
+                   "argument error", "python3", "sample.txt", "UTF-8"):
+        assert phrase in normalized
+    inputs = re.findall(r"^```text\n(.*?)^```$", usage, re.M | re.S)
+    commands = re.findall(r"^```sh\n(.*?)^```$", usage, re.M | re.S)
+    assert len(inputs) == 2, "input and raw expected-output fences are required"
+    assert len(commands) == 1
+    command = commands[0]
+    assert command == "python3 -m wordfreq sample.txt --min-count 2 --top 5\n"
+    assert inputs[0] == "apple apple apple banana banana cherry\n"
+    assert inputs[1].encode("utf-8") == b"3\tapple\n2\tbanana\n"
+    return inputs[0].encode("utf-8"), command, inputs[1].encode("utf-8")
+
+
+def _run_min_count_readme_example(root, fallback, readme, runner=subprocess.run):
+    import shlex
+
+    data, command, expected = _min_count_readme_parts(readme)
+    sample = root / "sample.txt"
+    # lexists also protects a dangling symlink; exclusive creation closes races.
+    if os.path.lexists(sample):
+        shutil.copytree(root / "wordfreq", fallback / "wordfreq")
+        shutil.copy2(root / "README.md", fallback / "README.md")
+        root = fallback
+        sample = root / "sample.txt"
+    created = False
+    try:
+        with sample.open("xb") as stream:
+            created = True
+            stream.write(data)
+        result = runner(shlex.split(command), shell=False, cwd=root,
+                        capture_output=True, timeout=10)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+        return root
+    finally:
+        if created:
+            sample.unlink()
+
+
+def test_min_count_readme_example(tmp_path):
+    readme = (ROOT / "README.md").read_bytes().decode("utf-8")
+    root = _run_min_count_readme_example(ROOT, tmp_path / "copy", readme)
+    assert not os.path.lexists(root / "sample.txt")
+
+
 @pytest.mark.parametrize("output_format", ["text", "json"])
 def test_short_input_failure_tracer(tmp_path, output_format):
     path = tmp_path / "invalid.txt"

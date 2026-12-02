@@ -170,6 +170,19 @@ def test_short_filter_purity_and_isolation(monkeypatch, capsys):
     assert (first, second) == snapshots
 
 
+def test_min_count_filter_boundary():
+    from wordfreq import aggregator
+
+    assert callable(getattr(aggregator, "filter_counts", None)), "filter_counts is required"
+    counts = Counter({"apple": 3, "banana": 2, "cherry": 1})
+    snapshot = counts.copy()
+    result = aggregator.filter_counts(counts, 2)
+    assert isinstance(result, Counter)
+    assert result == Counter({"apple": 3, "banana": 2})
+    assert result is not counts
+    assert counts == snapshot
+
+
 def test_count_words_counts_an_iterator():
     assert importlib.util.find_spec("wordfreq.aggregator") is not None, "aggregation module is required"
     from wordfreq.aggregator import count_words
