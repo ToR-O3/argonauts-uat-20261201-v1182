@@ -84,4 +84,14 @@ task/脅威の割当を以下に確定。すべて将来実行の対象であり
 - 現環境の読取り専用確認: `command -v uv` → `/home/Yuki/.local/bin/uv`、`uv --version` → `uv 0.12.5 (x86_64-unknown-linux-gnu)`、`python3 --version` → `Python 3.14.9`。`python3 -B -m pip --version` → `No module named pip`、exit 1。対象venvのsite-packages一覧にはsetuptools本体・dist-infoがなく、pyvenv.cfgの `include-system-site-packages = false` を確認した。研究時未導入の記録を維持し、本taskでも導入していない。backend importは行っていない。
 - 実行制約: inline Pythonによる追加環境確認はtoolのscript-execution guardに拒否されたため実行せず、上記の単純なversion照会とファイル読取りに限定した。追加skill読込みも工程scope guardに拒否され、scopeを拡張していない。
 - 用途は04-05での隔離コピー内の実通常wheel検証のみ。backendの解決/導入、build/install、setup実行、外部同名wordfreqの取得は未実行。D-11/D-12の実wheel・全要求試験の必須性は維持し、**A1はASSUMED（未検証）、wheel機能合格はpending**。この監査は文書上の材料であり機能合格ではない。
-- 再開位置: **04-04-02 / human-verify / Gate: blocking-human / 承認pending（人の原応答なし）**。04-05は開始禁止。人が「setuptoolsの公式取得元とSUS理由を確認し、隔離build/installを承認」と明示する、または拒否/保留を伝えるまで停止。04-04を完了扱いにせず、完了SUMMARYは作成しない。
+- 当時の停止位置: **04-04-02 / human-verify / Gate: blocking-human / 承認pending（監査task完了時点で人の原応答なし）**。04-04-01のcommitは `ecc05ea73bcf3d3572d28d06f6aa61a29c704cfd`（変更は本書だけ）。その時点では04-05を開始せず停止した。以下に再開時の実応答を別記する。
+
+## 04-04-02 — 導入前の明示的人間承認（2026-12-02 UTC）
+
+- 原記録: `.argonauts-line/framework-answers.json` の `[0].answers[0]`。再開executorが実ファイルを読み、questionとanswerを照合した。原記録に応答時刻はないため推定しない。
+- 質問原文: 「この取得元のsetuptoolsを隔離build環境へ解決/導入し、ローカルwheelを検証することを承認しますか。」
+- **実際の人の応答原文: 「setuptoolsの公式取得元とSUS理由を確認し、隔離build/installを承認」**。モデルの推奨や自動承認ではなく、上記保存済み応答により04-04-02のblocking-human gateを通過した。
+- 承認対象: 既存 `setuptools>=61` / `setuptools.build_meta`。公式取得元 https://pypi.org/project/setuptools/ と対応repo https://github.com/pypa/setuptools 、公式guide https://setuptools.pypa.io/en/latest/userguide/pyproject_config.html を監査対象とし、04-05の隔離コピー内でローカルwordfreqの実wheelを検証するためのbackend解決/導入だけを承認したものとする。公開配布・永続環境への導入・外部同名wordfreqの取得・未承認の追加packageは対象外。
+- **setuptools [WARNING: flagged as suspicious — verify before using.] / Verdict=SUS / reason=unknown-downloads は変更しない。** 人の信頼判断は自動package判定のOKへの昇格ではない。
+- この04-04ではbackend import/setup実行・依存解決/導入・build/install・wheel機能試験を一切実行していない。**A1はASSUMED（未検証）、wheel機能合格はpending、REQ-01は未完了**。D-11/D-12の実wheelと全要求試験を省略しない。
+- `git diff --check -- .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-VALIDATION.md` は文書衛生だけの検査。04-04の承認記録完了と機能試験合格は別である。04-05の承認前提は満たされたが、04-03/04-05自体は未実行であり、本継続では開始しない。
