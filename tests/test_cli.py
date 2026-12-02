@@ -238,6 +238,205 @@ cli.main(sys.argv[2:])
         assert exclusion.read_bytes() == exclusion_data
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("case", [
+    "help-long", "help-short", "help-missing", "help-top-zero",
+    "help-top-text", "help-format-xml", "help-short-value",
+    "exact-file", "file-missing-value", "ambiguous-ex", "ambiguous-ex-file",
+    "ambiguous-e", "ambiguous-exc", "ambiguous-excl", "ambiguous-exclu", "ambiguous-exclud",
+    "full-short", "unique-short", "combined", "old-prefixes", "consecutive-main",
+])
+def test_short_help_and_alias_contract(tmp_path, monkeypatch, capsysbinary, output_format, case):
+    import builtins
+    from wordfreq import __main__ as cli, sources
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    input_data, exclusion_data = b"a a bb bb cc 7 2026", b"BB\n"
+    path.write_bytes(input_data)
+    exclusion.write_bytes(exclusion_data)
+    help_args = {
+        "help-long": ["--help"], "help-short": ["-h"],
+        "help-missing": ["missing.txt", "--exclude-short", "--help"],
+        "help-top-zero": ["missing.txt", "--exclude-short", "--top", "0", "--help"],
+        "help-top-text": ["missing.txt", "--exclude-short", "--top", "abc", "--help"],
+        "help-format-xml": ["missing.txt", "--exclude-short", "--format", "xml", "--help"],
+        "help-short-value": ["missing.txt", "--exclude-short=2", "--help"],
+    }
+    alias_options = {
+        "exact-file": ["--exclude", str(exclusion)], "file-missing-value": ["--exclude"],
+        "ambiguous-ex": ["--ex"], "ambiguous-ex-file": ["--ex", str(exclusion)],
+        "ambiguous-e": ["--e"], "ambiguous-exc": ["--exc"], "ambiguous-excl": ["--excl"],
+        "ambiguous-exclu": ["--exclu"], "ambiguous-exclud": ["--exclud"],
+        "full-short": ["--exclude-short"], "unique-short": ["--exclude-s"],
+        "combined": ["--exclude-short", "--exclude", str(exclusion)],
+        "old-prefixes": ["--exclude-s", "--to", "1", "--fo", output_format],
+        "consecutive-main": [],
+    }
+    args = help_args[case] if case in help_args else [
+        str(path), "--format", output_format, *alias_options[case]]
+    help_success = case in ("help-long", "help-short", "help-missing", "help-top-zero")
+    parse_failure = case in ("help-top-text", "help-format-xml", "help-short-value",
+                             "file-missing-value") or case.startswith("ambiguous-")
+    no_acquisition = help_success or parse_failure
+    calls = []
+    original_stat, original_os_open, original_open = sources.os.stat, sources.os.open, builtins.open
+    targets = {str(path), str(exclusion), "missing.txt", ""}
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("help/invalid arguments must not resolve version or acquire files/pipeline")
+
+    def guarded_stat(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) in targets:
+            return forbidden(name, *args, **kwargs)
+        return original_stat(name, *args, **kwargs)
+
+    def guarded_open(name: str, *args, **kwargs):
+        if os.fspath(name) in targets:
+            return forbidden(name, *args, **kwargs)
+        return original_os_open(name, *args, **kwargs)
+
+    def guarded_text_open(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) in targets:
+            return forbidden(name, *args, **kwargs)
+        return original_open(name, *args, **kwargs)
+
+    def expected_output(words):
+        return ("".join(f"{count}\t{word}\n" for word, count in words).encode()
+                if output_format == "text" else
+                (json.dumps([{"word": word, "count": count} for word, count in words]) + "\n").encode())
+
+    def assert_result(code, stdout, stderr):
+        if help_success:
+            assert (code, stderr) == (0, b"")
+            text = " ".join(stdout.decode().split())
+            for phrase in ("--exclude-short", "optionally exclude words", "shorter than 2 Unicode code points after normalization",
+                           "same length condition to numbers"):
+                assert phrase in text
+            for existing in ("filename", "--top", "--format", "--exclude FILE", "--version"):
+                assert existing in text
+        elif parse_failure:
+            assert (code, stdout) == (2, b"")
+            assert b"wordfreq: error:" in stderr
+            assert b"Traceback" not in stderr
+            reason = (b"ambiguous option:" if case.startswith("ambiguous-") else
+                      b"--exclude: expected one argument" if case == "file-missing-value" else
+                      b"invalid int value" if case == "help-top-text" else
+                      b"invalid choice" if case == "help-format-xml" else b"ignored explicit argument")
+            assert reason in stderr
+        else:
+            words = ([("a", 2), ("2026", 1), ("7", 1), ("cc", 1)] if case == "exact-file" else
+                     [("2026", 1), ("cc", 1)] if case == "combined" else
+                     [("bb", 2)] if case == "old-prefixes" else
+                     [("bb", 2), ("2026", 1), ("cc", 1)])
+            assert (code, stdout, stderr) == (0, expected_output(words), b"")
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(cli, "resolve_version", forbidden)
+        assert cli.build_parser().allow_abbrev is True
+        if no_acquisition:
+            for source in (cli.FileSource, cli.ExclusionFileSource):
+                patcher.setattr(source, "read_text", forbidden)
+            patcher.setattr(sources.os, "stat", guarded_stat)
+            patcher.setattr(sources.os, "open", guarded_open)
+            patcher.setattr(sources, "open", guarded_text_open, raising=False)
+            for name in ("iter_exclusion_words", "iter_tokens", "filter_short_words", "count_words",
+                         "top_words", "format_text", "format_json"):
+                patcher.setattr(cli, name, forbidden)
+        if case == "consecutive-main":
+            # Same imported module, alternating modes: a previous switch cannot leak.
+            for enabled in (False, True, False, True, False):
+                argv = [str(path), "--format", output_format, *(["--exclude-short"] if enabled else [])]
+                result = run_cli_bytes(*argv)
+                with pytest.raises(SystemExit) as caught:
+                    cli.main(argv)
+                captured = capsysbinary.readouterr()
+                words = ([("bb", 2), ("2026", 1), ("cc", 1)] if enabled else
+                         [("a", 2), ("bb", 2), ("2026", 1), ("7", 1), ("cc", 1)])
+                assert (result.returncode, result.stdout, result.stderr) == (0, expected_output(words), b"")
+                assert (caught.value.code, captured.out, captured.err) == (0, expected_output(words), b"")
+        else:
+            result = run_cli_bytes(*args)
+            assert_result(result.returncode, result.stdout, result.stderr)
+            with pytest.raises(SystemExit) as caught:
+                cli.main(args)
+            captured = capsysbinary.readouterr()
+            assert_result(caught.value.code, captured.out, captured.err)
+            assert (caught.value.code, captured.out, captured.err) == (
+                result.returncode, result.stdout, result.stderr)
+    assert calls == []
+    assert path.read_bytes() == input_data
+    assert exclusion.read_bytes() == exclusion_data
+
+
+@pytest.mark.parametrize("case", ["short", "short-value", "ambiguous", "file", "file-shortage", "combined"])
+@pytest.mark.parametrize("version_first", [True, False])
+def test_short_version_compatibility(tmp_path, monkeypatch, capsysbinary, case, version_first):
+    from wordfreq import __main__ as cli
+
+    companion = {
+        "short": ["missing.txt", "--exclude-short"],
+        "short-value": ["missing.txt", "--exclude-short=2"],
+        "ambiguous": ["missing.txt", "--ex"],
+        "file": ["missing.txt", "--exclude", "missing-exclusion.txt", "--exclude-short"],
+        "file-shortage": ["missing.txt", "--exclude-short", "--exclude"],
+        "combined": ["--exclude-short", "--exclude", "missing-exclusion.txt", "--top", "abc", "--help"],
+    }[case]
+    args = ["--version", *companion] if version_first else [*companion, "--version"]
+    result = run_cli_bytes(*args)
+    calls, versions = [], []
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("exact version must precede parser/sources/short filtering/pipeline")
+
+    def resolve():
+        versions.append(True)
+        return "0.1.0"
+
+    with monkeypatch.context() as patcher:
+        for source in (cli.FileSource, cli.ExclusionFileSource):
+            patcher.setattr(source, "read_text", forbidden)
+        for name in ("build_parser", "FileSource", "ExclusionFileSource", "iter_exclusion_words",
+                     "iter_tokens", "filter_short_words", "count_words", "top_words", "format_text", "format_json"):
+            patcher.setattr(cli, name, forbidden)
+        patcher.setattr(cli, "resolve_version", resolve)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"wordfreq 0.1.0\n", b"")
+    assert (caught.value.code, captured.out, captured.err) == (0, b"wordfreq 0.1.0\n", b"")
+    assert calls == []
+    assert versions == [True]
+
+    # After the first terminator --version is a filename, never a version action.
+    path = tmp_path / "--version"
+    data = b"a bb 2026"
+    path.write_bytes(data)
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    with monkeypatch.context() as patcher:
+        patcher.chdir(tmp_path)
+        patcher.setattr(cli, "resolve_version", forbidden)
+        for suffix, code in ((["--version"], 0), (["--", "--version"], 2)):
+            argv = ["--exclude-short", "--", *suffix]
+            result = run_cli_bytes(*argv, cwd=tmp_path, env=env)
+            with pytest.raises(SystemExit) as caught:
+                cli.main(argv)
+            captured = capsysbinary.readouterr()
+            assert result.returncode == caught.value.code == code
+            assert (captured.out, captured.err) == (result.stdout, result.stderr)
+            if code == 0:
+                assert (result.stdout, result.stderr) == (b"1\t2026\n1\tbb\n", b"")
+            else:
+                assert result.stdout == b""
+                assert b"unrecognized arguments" in result.stderr
+                assert b"Traceback" not in result.stderr
+    assert calls == []
+    assert versions == [True]
+    assert path.read_bytes() == data
+
+
 @pytest.mark.parametrize("output_format,use_exclusion,expected", [
     ("text", False, b"2\t2026\n2\tcat\n1\tan\n"),
     ("json", False,
