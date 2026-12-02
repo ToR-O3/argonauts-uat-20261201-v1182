@@ -10,7 +10,7 @@ provides:
   - 通常除外ファイルから既存text/json出力までのproduction tracer
   - 静的helpの除外指定案内
   - READMEの全規則説明と実行可能な除外例
- affects: []
+affects: [exclusion-boundary-tests]
 tech-stack:
   added: []
   patterns: [CLI-only composition, whole-line casefold, regular-file acquisition]
