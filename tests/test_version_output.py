@@ -1,6 +1,7 @@
 """Version output owns bytes, flush failures, and interpreter shutdown."""
 import errno
 import io
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -222,3 +223,124 @@ cli.main(["--version"])
     assert result.returncode == 1
     assert result.stdout == b""
     assert result.stderr == b""
+
+
+def closed_pipe_child(command):
+    """Close the reader before spawning: even tiny writes cannot win a race."""
+    reader, writer = os.pipe()
+    process = None
+    try:
+        os.close(reader)
+        reader = None
+        process = subprocess.Popen(command, cwd=ROOT, stdout=writer,
+                                   stderr=subprocess.PIPE)
+        os.close(writer)
+        writer = None
+        stdout, stderr = process.communicate(timeout=5)
+        return process.returncode, stdout, stderr
+    finally:
+        if reader is not None:
+            os.close(reader)
+        if writer is not None:
+            os.close(writer)
+        if process is not None:
+            if process.poll() is None:
+                process.kill()
+            process.communicate(timeout=5)
+
+
+@pytest.mark.parametrize("unbuffered", [False, True])
+def test_pipe_shutdown_real_cli(unbuffered):
+    command = [sys.executable, *(["-u"] if unbuffered else []),
+               "-m", "wordfreq", "--version"]
+    code, stdout, stderr = closed_pipe_child(command)
+    assert code == 1
+    assert stdout is None  # stdout goes to the actual pipe, not capture_output.
+    assert stderr == b""
+
+
+FLUSH_PIPE_CHILD = '''
+import os
+import sys
+from wordfreq import __main__ as cli
+
+class BufferedPipe:
+    def __init__(self):
+        self.pending = bytearray()
+    def write(self, data):
+        self.pending.extend(data)
+        return len(data)
+    def flush(self):
+        if self.pending:
+            os.write(1, self.pending)
+            self.pending.clear()
+
+class PipeOutput:
+    def __init__(self):
+        self.buffer = BufferedPipe()
+    def fileno(self):
+        return 1
+    def flush(self):
+        self.buffer.flush()
+        # A wrapper can fail independently even after fd redirection succeeds.
+        raise BrokenPipeError("wrapper remains failed")
+    def close(self):
+        self.flush()
+
+sys.stdout = sys.__stdout__ = PipeOutput()
+cli.resolve_version = lambda: "0.1.0"
+if sys.argv[1] == "unsafe":
+    cli._quiet_failed_stdout = lambda: None
+cli.main(["--version"])
+'''
+
+
+def test_pipe_shutdown_flush_failure_with_real_descriptor():
+    code, stdout, stderr = closed_pipe_child(
+        [sys.executable, "-c", FLUSH_PIPE_CHILD, "safe"])
+    assert code == 1
+    assert stdout is None
+    assert stderr == b""
+
+
+def test_pipe_shutdown_catch_only_negative_control():
+    code, stdout, stderr = closed_pipe_child(
+        [sys.executable, "-c", FLUSH_PIPE_CHILD, "unsafe"])
+    assert code == 120
+    assert stdout is None
+    assert b"BrokenPipeError" in stderr
+    assert b"flushing sys.stdout" in stderr
+
+
+def test_newline_text_wrapper_positive_control():
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="utf-8", newline="\r\n")
+    try:
+        stream.write(LINE.decode("utf-8"))
+        stream.flush()
+        assert raw.getvalue() == b"wordfreq 0.1.0\r\n"
+    finally:
+        stream.close()
+
+
+@pytest.mark.parametrize("entry", ["helper", "main"])
+def test_newline_real_version_bypasses_crlf_translation(monkeypatch, entry):
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="utf-8", newline="\r\n")
+    diagnostic = io.StringIO()
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(sys, "stdout", stream)
+            patch.setattr(sys, "stderr", diagnostic)
+            patch.setattr(cli, "resolve_version", lambda: "0.1.0")
+            if entry == "helper":
+                cli._emit_version("0.1.0")
+            else:
+                with pytest.raises(SystemExit) as caught:
+                    cli.main(["--version"])
+                assert caught.value.code == 0
+            assert raw.getvalue() == LINE
+            assert b"\r" not in raw.getvalue()
+            assert diagnostic.getvalue() == ""
+    finally:
+        stream.close()
