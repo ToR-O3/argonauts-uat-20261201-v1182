@@ -37,6 +37,19 @@ def test_file_source_normalizes_missing_file(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.parametrize("data", [b"\xef", b"\xef\xbb"])
+def test_exclusion_rejects_incomplete_bom(tmp_path, data):
+    from wordfreq.sources import ExclusionFileSource, InputError
+
+    path = tmp_path / "exclude.txt"
+    path.write_bytes(data)
+    with pytest.raises(InputError) as caught:
+        ExclusionFileSource(str(path)).read_text()
+    assert isinstance(caught.value.__cause__, UnicodeDecodeError)
+    assert str(path) in str(caught.value)
+    assert path.read_bytes() == data
+
+
 def test_file_source_normalizes_invalid_utf8(tmp_path):
     from wordfreq.sources import FileSource, InputError
 

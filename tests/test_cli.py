@@ -28,6 +28,24 @@ def run_cli_bytes(*args, cwd=ROOT, env=None):
     )
 
 
+@pytest.mark.parametrize("data", [b"\xef", b"\xef\xbb"])
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_exclude_incomplete_bom_is_decode_error(tmp_path, data, output_format):
+    path = tmp_path / "input.txt"
+    exclusion = tmp_path / "exclude.txt"
+    path.write_bytes(b"apple pear")
+    exclusion.write_bytes(data)
+    result = run_cli_bytes(path, "--exclude", exclusion, "--format", output_format)
+    assert result.returncode == 2
+    assert result.stdout == b""
+    assert b"exclusion file" in result.stderr
+    assert os.fsencode(exclusion) in result.stderr
+    assert b"decode" in result.stderr
+    assert b"Traceback" not in result.stderr
+    assert exclusion.read_bytes() == data
+    assert path.read_bytes() == b"apple pear"
+
+
 @pytest.mark.parametrize("output_format,expected", [
     ("text", b"2\tb\n1\tc\n"),
     ("json", b'[{"word": "b", "count": 2}, {"word": "c", "count": 1}]\n'),
