@@ -124,3 +124,21 @@ task/脅威の割当を以下に確定。すべて将来実行の対象であり
 | Gaps found | 4 |
 | Resolved | 0 |
 | Escalated | 4 |
+
+## WR-01 gap closure — 追加検証戦略（未実行）
+
+04-VERIFICATION.mdのgaps_found/14/17と旧結果を保持し、04-06/07だけを追加。分類規則の限定改訂は04-AD-102-ADDENDUM.mdの人の逐語承認による。以下は将来のexecutor検証契約であり、新機能合格ではない。nyquist_compliant=falseと4 manual-only flagを維持する。
+
+| Task | Requirement | Added verification | Threat | Status |
+|---|---|---|---|---|
+| 04-06-01 | REQ-01 | 同一sourceの実build前後01.02.003 / 同wheel1.2.3、限定metadata所在分類 | T-04-10/SC | pending execution |
+| 04-06-02 | REQ-01 | 実build済みsourceの欠落/解析/name/type/空/dynamic/読取失敗を三値観測 | T-04-11/SC | pending execution |
+| 04-07-01 | REQ-01 | 実wheel全15破損＋正常TOML＋実source egg-infoの共存/正常対照 | T-04-12/SC | pending execution |
+| 04-07-02 | REQ-01/REQ-02 | 全新旧suite、件数/時間/exitと4人間flag/Windows証拠種別を分離 | T-04-13/SC | pending execution |
+
+- 最初のtracerは新test本体の公開bytes差分でREDを観測してからresolverを修正する。build後assertをfixture setupに置いてfixture errorを真正REDとしない。後続の既存GREENはtest-only拡張と記録しREDを捏造しない。
+- source_before/source_afterとwheelの独立oracleを保持。build済みsourceの異常ケースはmodule共有fixtureを直接壊さずケースごとのコピーを使う。PermissionErrorは対象TOMLのrb読取りだけに子processで注入し、到達を確認する。
+- 全automatedはPLAN記載のtimeout55秒。既存module-scope実wheel fixtureを再利用し、ケースごとにbuildしない。0件/skip/xfail/timeout124は失敗。timeout時は子processを回収し、wheel群を除外して合格にしない。
+- 既存setuptools>=61/setuptools.build_metaの隔離build/install限定承認は04-04-SUMMARYと本書の原応答を再利用。SUS unknown-downloadsは維持。新package/用途なら解決/導入前にblocking-human停止し、yoloでも承認を代行しない。
+- 計画時の既存collect-onlyは2target88件（0.04秒）/全体325件（0.11秒）、各exit0。新ケースは未作成、試験body/build/install未実行。正確な4 automated bodyのbash -nはexit0。これらは静的成立確認だけ。
+- E-04-01/02のunclassified/unresolved/null、およびdescriptor-less禁止事項2件はmanual-only/flagged-unverifiedを保持。Windows証拠はPOSIX上のstream再現であり実機測定ではない。原VERIFICATIONと要件checkbox・phase/board完了はこの追記で変更しない。
