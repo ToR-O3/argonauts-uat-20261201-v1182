@@ -98,8 +98,8 @@ status: complete
 
 ## Task Commits
 
-1. **05-03-01** — `05c3013b9cc14dbe66c69935dcfa95fbe8a3fde2` — test: raw acquisition and special-file safety。
-2. **05-03-02** — `a0e2c9aae6d7f3ccffd2e90f55b3fab3b2470929` — test: diagnostics and acquisition order。特殊対象失敗後の下流禁止spyも追加。
+1. **Task 1:** 05-03-01 — `05c3013b9cc14dbe66c69935dcfa95fbe8a3fde2` — test: raw acquisition and special-file safety。
+2. **Task 2:** 05-03-02 — `a0e2c9aae6d7f3ccffd2e90f55b3fab3b2470929` — test: diagnostics and acquisition order。特殊対象失敗後の下流禁止spyも追加。
 
 各taskを通常hookで別commit。branchはargonauts/line/r-f410a419のまま、意図しない削除なし。
 

@@ -86,10 +86,10 @@ status: complete
 
 ## Task Commits
 
-1. 05-01-01 RED: `f0b8d367fca05895f2260c0bc2c1769efe82c57e` — test: real CLI exclusion tracer
-2. 05-01-01 GREEN: `3b2274a244e862a8b7de1ec71b864605f098eb14` — feat: exclusion取得から両形式へ接続
-3. 05-01-02 RED: `2b30c1fe9bc2427f6ec65cbe3f29db37e6d911d1` — test: README現物の実行例を要求
-4. 05-01-02 GREEN: `343ca05440ac62da55f96b49edd1c6bb2239484b` — docs: 全規則と再現例
+1. **Task 1 RED:** `f0b8d367fca05895f2260c0bc2c1769efe82c57e` — 05-01-01 test: real CLI exclusion tracer
+2. **Task 1 GREEN:** `3b2274a244e862a8b7de1ec71b864605f098eb14` — 05-01-01 feat: exclusion取得から両形式へ接続
+3. **Task 2 RED:** `2b30c1fe9bc2427f6ec65cbe3f29db37e6d911d1` — 05-01-02 test: README現物の実行例を要求
+4. **Task 2 GREEN:** `343ca05440ac62da55f96b49edd1c6bb2239484b` — 05-01-02 docs: 全規則と再現例
 
 各taskを別々にコミット。REDとGREENはcanonical TDD契約のため分離。hooksを無効化していない。意図しない削除なし。
 

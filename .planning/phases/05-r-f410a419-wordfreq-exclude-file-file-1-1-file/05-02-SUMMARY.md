@@ -95,8 +95,8 @@ status: complete
 
 ## Task Commits
 
-1. **05-02-01** — `cf58029e643d1ecec9177362b3d7a3aa4b6b9fb3` — test: whole-line Unicode exclusion and CLI outputs（3試験ファイル）
-2. **05-02-02** — `04951695c8da79b5821ce0932a1cf5be0af7aabb` — test: pipeline purity and call isolation（2試験ファイル、aggregatorは両taskで編集）
+1. **Task 1:** 05-02-01 — `cf58029e643d1ecec9177362b3d7a3aa4b6b9fb3` — test: whole-line Unicode exclusion and CLI outputs（3試験ファイル）
+2. **Task 2:** 05-02-02 — `04951695c8da79b5821ce0932a1cf5be0af7aabb` — test: pipeline purity and call isolation（2試験ファイル、aggregatorは両taskで編集）
 
 通常hookでtask別にcommit。branchはargonauts/line/r-f410a419を維持。削除なし。SUMMARYは直後にSDKでcommitし、その後sequential追跡を更新する。
 

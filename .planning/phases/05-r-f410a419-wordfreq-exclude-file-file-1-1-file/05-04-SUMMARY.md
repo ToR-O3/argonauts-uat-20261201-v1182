@@ -107,8 +107,8 @@ status: complete
 
 ## Task Commits
 
-1. 05-04-01 — aa2ede49a0af2a4af33c801c712387255b429fea — test: argv/help/version境界。
-2. 05-04-02 — f4786b24874b985ffd9bf1c5f17c7bbbbd8fa30a — test: 文書項目と人間受容の分離。
+1. **Task 1:** 05-04-01 — `aa2ede49a0af2a4af33c801c712387255b429fea` — test: argv/help/version境界。
+2. **Task 2:** 05-04-02 — `f4786b24874b985ffd9bf1c5f17c7bbbbd8fa30a` — test: 文書項目と人間受容の分離。
 
 通常hookでtask別にcommit。branch維持、意図しない削除なし。
 
