@@ -41,6 +41,9 @@ def build_wheel(root, version):
     definition = (ROOT / "pyproject.toml").read_bytes().replace(b'"0.1.0"',
                                                                   f'"{version}"'.encode())
     (source / "pyproject.toml").write_bytes(definition)
+    # Observe the same definition before backend-generated egg-info exists.
+    source_result = installed_cli(source, root, "--version")
+    assert_version(source_result, version)
     packaging_command(["uv", "build", "--wheel", "--python", sys.executable,
                        "--out-dir", str(root / "wheels"), "--no-config", "--no-cache",
                        "--default-index", "https://pypi.org/simple", str(source)], root)
@@ -148,3 +151,97 @@ def test_installed_aggregation(wheel_install, tmp_path, options, expected):
     assert result.stderr == b""
     assert result.returncode == 0
     assert path.read_bytes() == data
+
+
+@pytest.fixture(scope="module")
+def normalized_install(tmp_path_factory):
+    return build_wheel(tmp_path_factory.mktemp("normalized-wheel"), "01.02.003")
+
+
+def test_wheel_normalization(normalized_install, tmp_path):
+    # build_wheel observed unnormalized source before building this exact definition.
+    oracle = normalized_install["oracle"]
+    assert oracle != "01.02.003"
+    assert oracle == "1.2.3"
+    assert_version(installed_cli(normalized_install["site"], tmp_path, "--version"), oracle)
+
+
+@pytest.mark.parametrize("foreign_first", [True, False])
+def test_wheel_ignores_different_same_name_distribution(wheel_install, normalized_install,
+                                                       tmp_path, foreign_first):
+    site = wheel_install["site"]
+    foreign = normalized_install["site"]
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname="wordfreq"\nversion="77"', encoding="utf-8")
+    # Import the requested installed package first, then vary metadata discovery order.
+    body = '''
+import runpy
+foreign = sys.argv[2]
+sys.path.insert(0 if sys.argv[3] == "True" else 1, foreign)
+sys.argv = ["wordfreq", "--version"]
+runpy.run_module("wordfreq", run_name="__main__", alter_sys=True)
+'''
+    result = isolated_python(site, tmp_path, body, foreign, foreign_first)
+    assert_version(result, wheel_install["oracle"])
+
+
+FAILURES = ["metadata-missing", "version-missing", "version-empty", "version-control",
+            "version-folded", "version-duplicate-same", "version-duplicate-conflicting",
+            "record-missing", "record-empty", "record-no-init", "record-malformed",
+            "record-bad-hash", "record-bad-size", "multiple-owner-same-version",
+            "multiple-owner-different-version"]
+
+
+@pytest.mark.parametrize("damage", FAILURES)
+def test_wheel_ownership_failures(wheel_install, tmp_path, damage):
+    site = tmp_path / "site"
+    shutil.copytree(wheel_install["site"], site)
+    info, = site.glob("wordfreq-*.dist-info")
+    metadata = info / "METADATA"
+    record = info / "RECORD"
+    # Valid nearby source definition must not hide an installed-owner failure.
+    (site / "pyproject.toml").write_bytes((ROOT / "pyproject.toml").read_bytes())
+    original = metadata.read_bytes()
+    version_line = b"Version: 0.1.0\n"
+    assert version_line in original
+    if damage == "metadata-missing":
+        metadata.unlink()
+    elif damage == "version-missing":
+        metadata.write_bytes(original.replace(version_line, b""))
+    elif damage == "version-empty":
+        metadata.write_bytes(original.replace(version_line, b"Version: \n"))
+    elif damage == "version-control":
+        metadata.write_bytes(original.replace(version_line, b"Version: 1\x00INJECTED\n"))
+    elif damage == "version-folded":
+        metadata.write_bytes(original.replace(version_line, b"Version: 1\n INJECTED\n"))
+    elif damage.startswith("version-duplicate"):
+        duplicate = b"0.1.0" if damage.endswith("same") else b"99"
+        metadata.write_bytes(original.replace(version_line,
+                             version_line + b"Version: " + duplicate + b"\n"))
+    elif damage == "record-missing":
+        record.unlink()
+    elif damage == "record-empty":
+        record.write_bytes(b"")
+    elif damage == "record-no-init":
+        record.write_bytes(b"wordfreq/__main__.py,,\n")
+    elif damage == "record-malformed":
+        record.write_bytes(b"wordfreq/__init__.py,,,extra\n")
+    elif damage == "record-bad-hash":
+        record.write_bytes(b"wordfreq/__init__.py,broken,44\n")
+    elif damage == "record-bad-size":
+        record.write_bytes(b"wordfreq/__init__.py,,not-an-int\n")
+    else:
+        second = site / "wordfreq-99.dist-info"
+        shutil.copytree(info, second)
+        if damage.endswith("different-version"):
+            (second / "METADATA").write_bytes(original.replace(version_line, b"Version: 99\n"))
+    result = installed_cli(site, tmp_path, "--version")
+    assert result.stdout == b""
+    assert result.stderr == b"wordfreq: unable to obtain version\n"
+    assert result.returncode == 1
+
+
+def test_duplicate_discovery_of_same_metadata_is_not_ambiguous(wheel_install, tmp_path):
+    site = wheel_install["site"]
+    assert_version(installed_cli(site, tmp_path, "--version", extra_sites=(site,)),
+                   wheel_install["oracle"])
