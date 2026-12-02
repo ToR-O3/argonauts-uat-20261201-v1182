@@ -28,7 +28,9 @@ def _emit_version(version: str) -> None:
         if not isinstance(written, int) or not 0 < written <= len(pending):
             raise OSError("stdout made no write progress")
         pending = pending[written:]
-    stream.flush()
+    # Flush the public stream too: a replacement wrapper can fail independently
+    # of its binary buffer. Writes stay binary, so newline translation is bypassed.
+    sys.stdout.flush()
 
 
 def _quiet_failed_stdout() -> None:
