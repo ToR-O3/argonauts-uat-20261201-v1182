@@ -153,6 +153,12 @@ None - plan executed within the specified two-task scope. Task 2で発見したd
 - `requirements.ready-ids`はready=[] / blocked=[REQ-01]を返した。frontmatterのrequirements-completedは計画の宣言をそのまま複写したもので、共有REQ-01の全体完了ではない。REQUIREMENTSを完了へ変更しない。
 - Phase全体、承認、kanban lifecycleの完了は宣言しない。既存dirty/untracked文書をsweep-stageせず維持。
 
+## Post-summary SDK State Handoff
+
+SUMMARYを`01a83afa5a66a278c1b92c36ae23ba56ccadac3b`でcommitした後だけ、SDKでroadmap→stateの順に更新した。ROADMAPは1/5・In Progress・complete=false、STATEはPlan 2 of 5・completed_plans=1。metric/session/decisionもSDKで記録。`requirements.ready-ids`は再確認でもready=[]のため完了markを呼ばない。
+
+STATEは開始時から親の未commit変更を含むため、その変更を取り込んでstage/commitしない。SDK更新済みSTATEと既存state.jsonは親へ作業ツリーで引き継ぐ。開始時cleanだったROADMAPだけは本planの更新として個別commitする。SDKのprogress percentは0のまま返ったので、独自の百分率へ書換えず、実数1/5を進捗の根拠とする。
+
 ## Self-Check: PASSED
 
 4成果物の実在、全5commitのHEAD ancestry、計画の自動検証2本、全suite、直接CLIの三観測値、保護対象非変更、evidence ignoreを実コマンドで確認。TODO/FIXME/placeholder/skip/xfailの検索結果なし。計画外のnetwork/auth/schema surfaceなし。
