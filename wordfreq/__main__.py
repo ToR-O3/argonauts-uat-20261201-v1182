@@ -41,7 +41,8 @@ def _quiet_failed_stdout() -> None:
         if stream is sys.__stdout__:
             with open(os.devnull, "wb") as sink:
                 os.dup2(sink.fileno(), stream.fileno())
-            return
+            # Redirection repairs fd-backed buffers, not every wrapper's flush.
+            # Remove both shutdown references even when dup2 succeeded.
     except Exception:
         pass
     sys.stdout = None
