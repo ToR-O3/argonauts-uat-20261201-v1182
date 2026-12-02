@@ -33,6 +33,207 @@ def test_version_source_tracer():
     assert result.returncode == 0
 
 
+# Every incomplete long spelling, plus unsupported valued/short spellings.
+VERSION_NONEXACT = ["--v", "--ve", "--ver", "--vers", "--versi", "--versio",
+                    "--version=xyz", "--version=", "-V"]
+VERSION_COMPANIONS = [
+    ["--help"], ["-h"], ["input.txt", "--top", "2", "--format", "json"],
+    ["--top", "abc"], ["--top", "0"], ["--format", "xml"],
+    ["--top"], ["--format"], ["--unknown"], ["a", "b"],
+    *[[token] for token in VERSION_NONEXACT],
+]
+
+
+@pytest.mark.parametrize("companion", VERSION_COMPANIONS)
+@pytest.mark.parametrize("version_first", [True, False])
+def test_version_precedes_all_other_arguments(tmp_path, companion, version_first):
+    (tmp_path / "input.txt").write_text("apple apple bee", encoding="utf-8")
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    args = ["--version", *companion] if version_first else [*companion, "--version"]
+    result = run_cli_bytes(*args, cwd=tmp_path, env=env)
+    assert result.stdout == b"wordfreq 0.1.0\n"
+    assert result.stderr == b""
+    assert result.returncode == 0
+
+
+@pytest.mark.parametrize("token", VERSION_NONEXACT)
+@pytest.mark.parametrize("with_filename", [False, True])
+def test_version_nonexact_is_usage_error(tmp_path, token, with_filename):
+    path = tmp_path / "input.txt"
+    path.write_text("apple", encoding="utf-8")
+    args = [str(path), token] if with_filename else [token]
+    result = run_cli_bytes(*args)
+    assert result.stdout == b""
+    assert b"wordfreq: error:" in result.stderr
+    assert b"Traceback" not in result.stderr
+    assert result.returncode == 2
+
+
+@pytest.mark.parametrize("args", [
+    ["--version", "--version"], ["--version", "--", "--help"],
+    ["--version", "--", "--version"],
+])
+def test_version_duplicate_and_before_terminator(args):
+    result = run_cli_bytes(*args)
+    assert result.stdout == b"wordfreq 0.1.0\n"
+    assert result.stderr == b""
+    assert result.returncode == 0
+
+
+@pytest.mark.parametrize("suffix", [["--version"], ["--", "--version"]])
+def test_version_after_first_terminator_is_filename(tmp_path, suffix):
+    path = tmp_path / "--version"
+    path.write_text("Apple apple bee", encoding="utf-8")
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    result = run_cli_bytes("--", *suffix, cwd=tmp_path, env=env)
+    assert result.stdout == (b"2\tapple\n1\tbee\n" if len(suffix) == 1 else b"")
+    assert result.returncode == (0 if len(suffix) == 1 else 2)
+    if len(suffix) == 1:
+        assert result.stderr == b""
+    else:
+        assert b"wordfreq: error:" in result.stderr
+    assert path.read_text(encoding="utf-8") == "Apple apple bee"
+
+
+@pytest.mark.parametrize("kind", ["missing", "unreadable", "directory"])
+@pytest.mark.parametrize("version_first", [True, False])
+def test_version_does_not_acquire_real_input(tmp_path, kind, version_first):
+    path = tmp_path / kind
+    if kind == "unreadable":
+        path.write_text("secret", encoding="utf-8")
+        path.chmod(0)
+    elif kind == "directory":
+        path.mkdir()
+    try:
+        args = ["--version", path] if version_first else [path, "--version"]
+        result = run_cli_bytes(*args)
+        assert result.stdout == b"wordfreq 0.1.0\n"
+        assert result.stderr == b""
+        assert result.returncode == 0
+    finally:
+        if kind == "unreadable":
+            path.chmod(0o600)
+
+
+@pytest.mark.parametrize("version_first", [True, False])
+def test_version_fifo_never_waits_for_writer(tmp_path, version_first):
+    fifo = tmp_path / "input.fifo"
+    os.mkfifo(fifo)
+    args = ["--version", str(fifo)] if version_first else [str(fifo), "--version"]
+    process = subprocess.Popen([sys.executable, "-m", "wordfreq", *args],
+                               cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        stdout, stderr = process.communicate(timeout=3)
+        assert stdout == b"wordfreq 0.1.0\n"
+        assert stderr == b""
+        assert process.returncode == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=3)
+        fifo.unlink()
+
+
+@pytest.mark.parametrize("companion", VERSION_COMPANIONS)
+@pytest.mark.parametrize("version_first", [True, False])
+def test_version_bypasses_parser_input_and_pipeline(monkeypatch, capsysbinary,
+                                                       companion, version_first):
+    from wordfreq import __main__ as cli
+
+    calls = []
+
+    def forbidden(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise AssertionError("version must not construct parser, acquire input, or aggregate")
+
+    monkeypatch.setattr(cli.FileSource, "read_text", forbidden)
+    for name in ["FileSource", "build_parser", "iter_tokens", "count_words", "top_words",
+                 "format_text", "format_json"]:
+        monkeypatch.setattr(cli, name, forbidden)
+    versions = []
+
+    def resolve():
+        versions.append(True)
+        return "0.1.0"
+
+    monkeypatch.setattr(cli, "resolve_version", resolve)
+    args = ["--version", *companion] if version_first else [*companion, "--version"]
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert captured.out == b"wordfreq 0.1.0\n"
+    assert captured.err == b""
+    assert caught.value.code == 0
+    assert calls == []
+    assert versions == [True]
+
+
+@pytest.mark.parametrize("boundary", ["construction", "read_text"])
+def test_version_input_permission_error_injection(monkeypatch, capsysbinary, boundary):
+    from wordfreq import __main__ as cli
+
+    calls = []
+
+    def denied(*args, **kwargs):
+        calls.append(True)
+        raise PermissionError("input permission denied")
+
+    if boundary == "construction":
+        monkeypatch.setattr(cli, "FileSource", denied)
+    else:
+        monkeypatch.setattr(cli.FileSource, "read_text", denied)
+    monkeypatch.setattr(cli, "resolve_version", lambda: "0.1.0")
+    with pytest.raises(SystemExit) as caught:
+        cli.main(["unreadable", "--version"])
+    captured = capsysbinary.readouterr()
+    assert captured.out == b"wordfreq 0.1.0\n"
+    assert captured.err == b""
+    assert caught.value.code == 0
+    assert calls == []
+
+
+def test_version_input_and_parser_prohibition_in_bounded_child():
+    code = '''
+import sys
+from wordfreq import __main__ as cli
+
+def forbidden(*args, **kwargs):
+    raise AssertionError("forbidden version side effect")
+
+cli.FileSource.read_text = forbidden
+for name in ("FileSource", "build_parser", "iter_tokens", "count_words", "top_words",
+             "format_text", "format_json"):
+    setattr(cli, name, forbidden)
+cli.resolve_version = lambda: "0.1.0"
+cli.main(sys.argv[1:])
+'''
+    for args in (["--version", "input.fifo", "--top", "abc", "-h"],
+                 ["input.fifo", "--top", "abc", "-h", "--version"]):
+        result = subprocess.run([sys.executable, "-c", code, *args], cwd=ROOT,
+                                capture_output=True, timeout=10)
+        assert result.stdout == b"wordfreq 0.1.0\n"
+        assert result.stderr == b""
+        assert result.returncode == 0
+
+
+def test_explicit_empty_argv_does_not_reuse_sys_version(monkeypatch, capsys):
+    from wordfreq import __main__ as cli
+
+    def forbidden():
+        raise AssertionError("empty argv must not acquire version")
+
+    monkeypatch.setattr(sys, "argv", ["wordfreq", "--version"])
+    monkeypatch.setattr(cli, "resolve_version", forbidden)
+    with pytest.raises(SystemExit) as caught:
+        cli.main([])
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "filename" in captured.err
+    assert caught.value.code == 2
+
+
 def test_default_text_normalizes_sorts_and_limits_to_ten(tmp_path):
     path = tmp_path / "input.txt"
     path.write_text("Zoo APPLE apple zoo Hello hello HELLO one, two. one b c d e f g h", encoding="utf-8")
