@@ -30,8 +30,11 @@ REQ-06 = r-6d12270f/FR-101（任意の固定2文字選別）、REQ-07 = r-6d1227
 ### D-06 — ヘルプ
 --help/-hは任意指定、正規化後2文字未満、数字にも同条件と説明する。必須ファイル不足、解析後top正値検査、入力取得より優先し、stdoutにヘルプ・stderr空・終了0。先行するtop abc/format xml/--exclude-short=2解析エラーは抑制しない。折返しや文章の完全一致は要求しない。
 
-### D-07 — 省略形（正本のまま保持、現行コードと要照合）
-正本OpenSpecは、`--exclude` または `--ex` が `--exclude-short` と同じ除外を行い、既存と同じ一意な前方一致を受け付けることをMUSTとする。この要求を黙って変更しない。現行Phase05で`--exclude FILE`が追加されており、衝突の有無を研究で確認する。矛盾があれば採択済み仕様を勝手に緩めず人の回答へ戻す。
+### D-07 — 省略形（人の回答による正本への限定変更）
+`.argonauts-line/framework-answers.json` のG2最新回答（Provide context）を優先する。回答原文：
+> --exclude FILE（依頼 r-f410a419、マージ済み）を優先する。--exclude と --ex を --exclude-short の省略形とする場面は仕様から外す。省略形が既存の --exclude と曖昧になる時は、argparse のとおり終了コード 2 のままでよい。その他の仕様（--exclude-short、2文字未満、数字も同じ条件など）は変えない。
+
+したがって、結合PRDと元OpenSpecの「一意な省略形」のうち `--exclude` / `--ex` を短語除外にする期待値だけを適用しない。完全一致の `--exclude FILE` は既存除外ファイル機能、FILE欠落は終了2。`--ex` 等が両オプションに前方一致する場合は標準argparseの曖昧エラー・終了2を受け入れる。`--exclude-short` と一意な省略形を標準parserで扱い、alias追加・独自走査・allow_abbrev無効化・既存オプション改称を行わない。元文書は本工程の許可範囲外なので変更せず、この回答を計画の上書き根拠として必ず引き継ぐ。
 
 ### D-08 — 所有・API・純粋性
 AD-101: aggregatorに `filter_short_words(tokens: Iterable[str]) -> Iterator[str]` を新設予定。`len(token) >= 2` の語のみ値・順序・重複を維持し、単一走査・先行走査なし・入出力なし・共有状態なし。CLIのみがiter_tokens→有効時filter_short_words→count_words→top_words→formatterを合成。既存iter_tokens注入API、count_words/top_words契約を変更しない。既存の除外ファイル機能・version等を消さない。
