@@ -364,6 +364,206 @@ cli.main(sys.argv[1:])
         assert exclusion.read_bytes() == exclusion_data
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("case", [
+    "missing-first", "fifo-first", "decode-first", "valid-first", "empty-first",
+    "dash", "hyphen", "missing-value", "option-value", "empty-equals", "empty-value",
+])
+def test_exclude_arguments_matrix(tmp_path, monkeypatch, capsysbinary, case, output_format):
+    import builtins
+    from wordfreq import __main__ as cli, sources
+
+    path, last, previous = tmp_path / "input.txt", tmp_path / "last.txt", tmp_path / "previous"
+    path.write_bytes(b"apple apple pear")
+    last.write_bytes(b"APPLE\n")
+    snapshots = {path: b"apple apple pear", last: b"APPLE\n"}
+    options = ["--exclude", str(last)]
+    if case.endswith("-first"):
+        if case == "fifo-first":
+            os.mkfifo(previous)
+        elif case == "decode-first":
+            previous.write_bytes(b"\xff")
+            snapshots[previous] = b"\xff"
+        elif case == "valid-first":
+            previous.write_bytes(b"pear\n")
+            snapshots[previous] = b"pear\n"
+        options = ["--exclude", "" if case == "empty-first" else str(previous), *options]
+    elif case in ("dash", "hyphen"):
+        last = tmp_path / ("-" if case == "dash" else "-x.txt")
+        last.write_bytes(b"APPLE\n")
+        snapshots[last] = b"APPLE\n"
+        options = ["--exclude", "-"] if case == "dash" else ["--exclude=-x.txt"]
+    else:
+        options = {"missing-value": ["--exclude"], "option-value": ["--exclude", "--top", "2"],
+                   "empty-equals": ["--exclude="], "empty-value": ["--exclude", ""]}[case]
+    invalid = case in ("missing-value", "option-value", "empty-equals", "empty-value")
+    # Put the incomplete option last rather than accidentally supplying --format as its value.
+    args = [str(path), "--format", output_format, *options]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    process = subprocess.Popen([sys.executable, "-m", "wordfreq", *args], cwd=tmp_path,
+                               env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE)
+    try:
+        # Keep stdin open while waiting: a mistaken stdin read would block and fail.
+        process.wait(timeout=3)
+        stdout, stderr = process.communicate(timeout=3)
+        result = subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.communicate(timeout=3)
+    calls, forbidden_calls = [], []
+    original_stat, original_os_open, original_open = sources.os.stat, sources.os.open, builtins.open
+    original_exclusion, original_input = cli.ExclusionFileSource.read_text, cli.FileSource.read_text
+
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError("unselected file/invalid argv/stdin must not be acquired")
+
+    def guard(function):
+        def observed(name, *args, **kwargs):
+            if not isinstance(name, int):
+                target = os.fspath(name)
+                if target in (str(previous), "") or invalid and target in (str(path), str(last)):
+                    return forbidden(name, *args, **kwargs)
+            return function(name, *args, **kwargs)
+        return observed
+
+    def read_exclusion(source):
+        assert not invalid
+        assert source._path == (last.name if case in ("dash", "hyphen") else str(last))
+        calls.append("exclude")
+        return original_exclusion(source)
+
+    def read_input(source):
+        assert not invalid
+        assert calls == ["exclude"]
+        calls.append("input")
+        return original_input(source)
+
+    class UnreadStdin:
+        read = readline = readlines = forbidden
+
+    with monkeypatch.context() as patcher:
+        patcher.chdir(tmp_path)
+        patcher.setattr(sys, "stdin", UnreadStdin())
+        patcher.setattr(sources.os, "stat", guard(original_stat))
+        patcher.setattr(sources.os, "open", guard(original_os_open))
+        patcher.setattr(sources, "open", guard(original_open), raising=False)
+        patcher.setattr(cli.ExclusionFileSource, "read_text", forbidden if invalid else read_exclusion)
+        patcher.setattr(cli.FileSource, "read_text", forbidden if invalid else read_input)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (
+        result.returncode, result.stdout, result.stderr
+    )
+    if invalid:
+        assert result.returncode == 2
+        assert result.stdout == b""
+        assert b"wordfreq: error:" in result.stderr
+        assert b"--exclude" in result.stderr
+        assert b"Traceback" not in result.stderr
+        assert calls == []
+    else:
+        expected = b"1\tpear\n" if output_format == "text" else b'[{"word": "pear", "count": 1}]\n'
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+        assert calls == ["exclude", "input"]
+    assert forbidden_calls == []
+    for target, data in snapshots.items():
+        assert target.read_bytes() == data
+    if case == "fifo-first":
+        previous.unlink()
+
+
+@pytest.mark.parametrize("args,code", [
+    (["--help"], 0), (["-h"], 0),
+    (["--exclude", "missing.txt", "--help"], 0),
+    (["missing-input", "--exclude", "missing.txt", "--help"], 0),
+    (["--exclude=", "--help"], 0),
+    (["--exclude", "--help"], 2),
+    (["missing-input", "--exclude", "--help"], 2),
+])
+def test_exclude_help_contract(monkeypatch, capsysbinary, args, code):
+    from wordfreq import __main__ as cli, sources
+
+    result = run_cli_bytes(*args)
+    calls = []
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("help and FILE shortage must not acquire either file")
+
+    original_stat = sources.os.stat
+
+    def guarded_stat(name, *args, **kwargs):
+        if os.fspath(name) in ("missing.txt", "missing-input", ""):
+            return forbidden(name, *args, **kwargs)
+        return original_stat(name, *args, **kwargs)
+
+    with monkeypatch.context() as patcher:
+        for source in (cli.FileSource, cli.ExclusionFileSource):
+            patcher.setattr(source, "read_text", forbidden)
+        # argparse/gettext may stat locale catalogues; prohibit target acquisition,
+        # not the parser's unrelated locale discovery.
+        patcher.setattr(sources.os, "stat", guarded_stat)
+        patcher.setattr(sources.os, "open", forbidden)
+        patcher.setattr(sources, "open", forbidden, raising=False)
+        patcher.setattr(cli, "resolve_version", forbidden)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (
+        result.returncode, result.stdout, result.stderr
+    )
+    assert result.returncode == code
+    assert calls == []
+    if code == 0:
+        assert result.stderr == b""
+        text = " ".join(result.stdout.decode().split())
+        for phrase in ("--exclude FILE", "exclude matching words", "UTF-8", "one entry per line",
+                       "blank lines", "comments starting with #", "Unicode surrounding whitespace",
+                       "whole entries by casefold exact match", "Omitted: no exclusions",
+                       "Repeated: last FILE only", "--version"):
+            assert phrase in text
+    else:
+        assert result.stdout == b""
+        assert b"--exclude: expected one argument" in result.stderr
+        assert b"Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("companion", [
+    ["--exclude", "missing.txt"], ["--exclude"], ["--exclude="], ["--exclude", ""],
+    ["missing-input", "--exclude", "input.fifo", "--top", "0"],
+    ["--exclude", "--help"], ["--exclude", "first", "--exclude", "last"],
+])
+@pytest.mark.parametrize("version_first", [True, False])
+def test_exclude_version_compatibility(monkeypatch, capsysbinary, companion, version_first):
+    from wordfreq import __main__ as cli
+
+    args = ["--version", *companion] if version_first else [*companion, "--version"]
+    result = run_cli_bytes(*args)
+    calls = []
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("version must bypass exclusion construction/read and parser")
+
+    with monkeypatch.context() as patcher:
+        for source in (cli.ExclusionFileSource, cli.FileSource):
+            patcher.setattr(source, "read_text", forbidden)
+        for name in ("ExclusionFileSource", "FileSource", "build_parser", "iter_exclusion_words",
+                     "iter_tokens", "count_words", "top_words", "format_text", "format_json"):
+            patcher.setattr(cli, name, forbidden)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (0, b"wordfreq 0.1.0\n", b"")
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"wordfreq 0.1.0\n", b"")
+    assert calls == []
+
+
 # Every incomplete long spelling, plus unsupported valued/short spellings.
 VERSION_NONEXACT = ["--v", "--ve", "--ver", "--vers", "--versi", "--versio",
                     "--version=xyz", "--version=", "-V"]
