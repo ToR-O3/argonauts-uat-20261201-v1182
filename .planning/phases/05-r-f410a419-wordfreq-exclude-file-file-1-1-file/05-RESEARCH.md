@@ -256,10 +256,12 @@ return subprocess.run(
 
 それ以外の実装配置・試験配置は「推奨」と明示した裁量内の提案であり、承認済み製品要件へ昇格させない。Python/OS対応、native Windows実測、サイズ上限は未宣言のまま保持する。[VERIFIED: .planning/phases/05-r-f410a419-wordfreq-exclude-file-file-1-1-file/05-CONTEXT.md:38-41,68-71]
 
-## Open Questions
+## Open Questions — Resolution Record
 
-1. **Phase 4の人間確認待ちをどう引き継ぐか（既存ゲート）:** 状態の原文は `verification human_needed; four human flags unresolved`。この研究は既存ゲートを解除せず、Phase 5実装へ自動遷移しない。要求/行解釈/接続APIについて追加の必須人間選択は本調査で発見しなかった。[VERIFIED: .planning/STATE.md:3-6,61-64] [VERIFIED: _bmad-output/initiative-r-f410a419/architecture-r-f410a419/architecture-r-f410a419.md:129-131]
-2. **競合対策の限界:** 補助API/fixtureは裁量内で決める。非通常性の事前拒否と差替え後read防止の証拠を分けること。未確認のOS全体保証が必要になった場合だけ要求判断へ戻す。[VERIFIED: .planning/phases/05-r-f410a419-wordfreq-exclude-file-file-1-1-file/05-CONTEXT.md:35-41]
+1. **RESOLVED — Phase 4の人間確認待ちの引継ぎ方針（既存ゲート）:** 解決対象は引継ぎ方針だけであり、人間判断そのものの受容ではない。状態の原文 `verification human_needed; four human flags unresolved` を保持し、実装開始承認の原記録がなければ停止して親へ返す。Phase 5実装へ自動遷移せず、既存STATE/UATを書き換えない。REQ-03/04/05のedge3件はunresolved/unclassified、descriptor-less prohibition2件はflagged-unverified、実装承認はpendingのまま引き継ぐ。追加の必須人間選択はない。[VERIFIED: .planning/STATE.md:3-6,61-64] [VERIFIED: _bmad-output/initiative-r-f410a419/architecture-r-f410a419/architecture-r-f410a419.md:129-131] [計画根拠: 05-01-PLAN.md「実行境界・予算」、05-04-PLAN.md「依存・予算・flag」および05-04-02]
+2. **RESOLVED — 競合対策の限界の扱い:** D-07/D-14の通常性・取得契約を維持し、補助API/fixtureは既存裁量内で決める。既知FIFO/deviceのopen前拒否と、差替え後のread防止・bounded child・descriptor解放を別証拠にする。A1の全OS/任意device/ネットワークFSに関する保証仮定は採用せず、D-16に従い対応環境保証を新設しない。これは検証範囲と保証限界の処置の確定であり、競合対策の実装・実証完了や全プラットフォーム保証の証明ではない。将来その保証が要求される場合は要求判断へ戻す。[VERIFIED: .planning/phases/05-r-f410a419-wordfreq-exclude-file-file-1-1-file/05-CONTEXT.md:25,35-41] [研究根拠: 本書「通常ファイル検査・競合対策」「Assumptions Log」A1] [計画根拠: 05-03-PLAN.md「依存・裁量・見積」および05-03-01]
+
+本節の研究上の未解決論点は0件。後続の実装・試験・人間受容は未実施であり、上記RESOLVEDと分離する。
 
 ## Sources / Metadata
 
