@@ -12,6 +12,11 @@
 - [ ] **REQ-06**: r-6d12270f/FR-101（_bmad-output/initiative-r-6d12270f/prd/prd-r-6d12270f.md）
 - [ ] **REQ-07**: r-6d12270f/FR-102（_bmad-output/initiative-r-6d12270f/prd/prd-r-6d12270f.md）
 
+- [ ] **REQ-08**: r-feca686a/FR-101（_bmad-output/initiative-r-feca686a/prd/prd-r-feca686a.md）
+- [ ] **REQ-09**: r-feca686a/FR-102（_bmad-output/initiative-r-feca686a/prd/prd-r-feca686a.md）
+- [ ] **REQ-10**: r-feca686a/FR-103（_bmad-output/initiative-r-feca686a/prd/prd-r-feca686a.md）
+- [ ] **REQ-11**: r-feca686a/FR-104（_bmad-output/initiative-r-feca686a/prd/prd-r-feca686a.md）
+
 ## Traceability
 
 | Requirement | Phase | Status |
@@ -23,3 +28,7 @@
 | REQ-05 | Phase 05 | Pending |
 | REQ-06 | Phase 06 | Pending |
 | REQ-07 | Phase 06 | Pending |
+| REQ-08 | Phase 07 | Pending |
+| REQ-09 | Phase 07 | Pending |
+| REQ-10 | Phase 07 | Pending |
+| REQ-11 | Phase 07 | Pending |
