@@ -42,6 +42,71 @@ def test_exclude_tracer_outputs(tmp_path, output_format, expected):
     assert exclusion.read_bytes() == b"a\n"
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("text,exclusion,top,pairs", [
+    pytest.param("apple pear", " Apple \n \t\n # comment\n", None,
+                 [("pear", 1)], id="lf"),
+    pytest.param("apple pear", " Apple \r\n \t\r\n # comment\r\n", None,
+                 [("pear", 1)], id="crlf"),
+    pytest.param("Apple apple pear", "", None, [("apple", 2), ("pear", 1)], id="empty"),
+    pytest.param("Apple apple pear", "\n \t\n # comment\n", None,
+                 [("apple", 2), ("pear", 1)], id="comments-only"),
+    pytest.param("apple pear", "\u3000Apple\u00a0\n", None, [("pear", 1)], id="unicode-strip"),
+    pytest.param("apple pear", "\ufeff\u3000Apple\u00a0\n", None,
+                 [("pear", 1)], id="bom-unicode-strip"),
+    pytest.param("apple pear", "apple\rpear\n", None,
+                 [("apple", 1), ("pear", 1)], id="interior-cr"),
+    pytest.param("apple pear", "apple\u2028pear\n", None,
+                 [("apple", 1), ("pear", 1)], id="interior-ls"),
+    pytest.param("apple pear", "apple\u0085pear\n", None,
+                 [("apple", 1), ("pear", 1)], id="interior-nel"),
+    pytest.param("apple pear", "\rApple\r\n", None, [("pear", 1)], id="edge-cr"),
+    pytest.param("apple pear", "\u2028Apple\u2028\n", None, [("pear", 1)], id="edge-ls"),
+    pytest.param("apple pear", "\u0085Apple\u0085\n", None, [("pear", 1)], id="edge-nel"),
+    pytest.param("apple pear", "pear\n\ufeffApple\n", None, [("apple", 1)], id="interior-bom"),
+    pytest.param("apple pear", "\ufeff\ufeffApple\n", None,
+                 [("apple", 1), ("pear", 1)], id="residual-bom"),
+    pytest.param("don't e-mail two words apple", "don't\ne-mail\ntwo words\napple # memo\n",
+                 None, [("apple", 1), ("don", 1), ("e", 1), ("mail", 1), ("t", 1),
+                        ("two", 1), ("words", 1)], id="whole-lines"),
+    pytest.param("Apple APPLE Straße STRASSE pear", "apple\nSTRASSE\nAPPLE\n", None,
+                 [("pear", 1)], id="casefold-duplicates"),
+    pytest.param("apple pineapple pear", "apple\np.*\n", None,
+                 [("pear", 1), ("pineapple", 1)], id="literal-pattern"),
+    pytest.param("café", "cafe\u0301\n", None, [("café", 1)], id="nfc-input-nfd-exclusion"),
+    pytest.param("a a a b b c d", "a\n", 2, [("b", 2), ("c", 1)], id="top-after-exclusion"),
+    pytest.param("a a b b c", "a\n", 2, [("b", 2), ("c", 1)], id="both-format-oracle"),
+    pytest.param("Apple apple Straße STRASSE", "apple\nstrasse\n", None, [], id="all-excluded"),
+    pytest.param("z z a b c d e f g h i j k l", "z\n", None,
+                 [("a", 1), ("b", 1), ("c", 1), ("d", 1), ("e", 1), ("f", 1),
+                  ("g", 1), ("h", 1), ("i", 1), ("j", 1)], id="default-ten-tied-order"),
+])
+def test_exclude_semantic_matrix(tmp_path, output_format, text, exclusion, top, pairs):
+    path = tmp_path / "input.txt"
+    excluded_path = tmp_path / "exclude.txt"
+    input_bytes = text.encode("utf-8")
+    exclusion_bytes = exclusion.encode("utf-8")
+    path.write_bytes(input_bytes)
+    excluded_path.write_bytes(exclusion_bytes)
+    options = ["--format", output_format]
+    if top is not None:
+        options.extend(["--top", str(top)])
+    result = run_cli_bytes(path, "--exclude", excluded_path, *options)
+    # Independent fixed pair oracles above; never call the production formatter.
+    expected = ("".join(f"{count}\t{word}\n" for word, count in pairs)
+                if output_format == "text" else
+                json.dumps([{"word": word, "count": count} for word, count in pairs],
+                           ensure_ascii=True) + "\n")
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected.encode("utf-8"), b"")
+    if exclusion in ("", "\n \t\n # comment\n"):
+        baseline = run_cli_bytes(path, *options)
+        assert (baseline.returncode, baseline.stdout, baseline.stderr) == (
+            result.returncode, result.stdout, result.stderr
+        )
+    assert path.read_bytes() == input_bytes
+    assert excluded_path.read_bytes() == exclusion_bytes
+
+
 def test_version_source_tracer():
     result = run_cli_bytes("--version")
     assert result.stdout == b"wordfreq 0.1.0\n"

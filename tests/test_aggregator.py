@@ -3,6 +3,56 @@ from collections import Counter
 import importlib
 import importlib.util
 
+import pytest
+
+
+@pytest.mark.parametrize("tokens,excluded,expected", [
+    pytest.param(["apple", "apple", "pear"], {"apple"}, {"pear": 1}, id="exact"),
+    pytest.param(["apple", "pineapple", "pear"], {"apple", "p.*"},
+                 {"pineapple": 1, "pear": 1}, id="no-pattern-or-substring"),
+    pytest.param(["apple", "pear"], {"APPLE"}, {"apple": 1, "pear": 1},
+                 id="no-exclusion-recasefold"),
+    pytest.param(["APPLE", "apple"], {"apple"}, {"APPLE": 1}, id="no-token-recasefold"),
+    pytest.param(["café"], {"cafe\u0301"}, {"café": 1}, id="no-unicode-normalization"),
+    pytest.param(["don", "t", "e", "mail", "two", "words", "apple"],
+                 {"don't", "e-mail", "two words", "apple # memo"},
+                 {"don": 1, "t": 1, "e": 1, "mail": 1, "two": 1, "words": 1,
+                  "apple": 1}, id="whole-line-items"),
+    pytest.param(["apple", "pear"], {"apple\rpear", "apple\u2028pear", "apple\u0085pear"},
+                 {"apple": 1, "pear": 1}, id="interior-non-lf"),
+    pytest.param(["apple", "pear"], {"\ufeffapple", "pear"}, {"apple": 1}, id="bom-preserved"),
+    pytest.param(["apple", "pear"], {"apple", "pear"}, {}, id="all-excluded"),
+    pytest.param([], {"apple"}, {}, id="empty-input"),
+    pytest.param(["apple", "apple", "pear"], set(), {"apple": 2, "pear": 1}, id="empty-set"),
+])
+def test_excluded_count_contract(tokens, excluded, expected):
+    from wordfreq.aggregator import count_words, top_words
+
+    class OnceIterable:
+        def __init__(self):
+            self.iterations = 0
+            self.yielded = []
+
+        def __iter__(self):
+            self.iterations += 1
+            assert self.iterations == 1, "tokens must be enumerated only once"
+            for token in tokens:
+                self.yielded.append(token)
+                yield token
+
+    source = OnceIterable()
+    original = excluded.copy()
+    result = count_words(source, excluded)
+    assert isinstance(result, Counter)
+    assert result == Counter(expected)
+    assert source.iterations == 1
+    assert source.yielded == tokens
+    assert excluded == original
+    assert count_words(iter(tokens)) == Counter(tokens)  # original one-argument API
+    assert top_words(count_words(iter("a a a b b c d".split()), {"a"}), 2) == [
+        ("b", 2), ("c", 1)
+    ]
+
 
 def test_count_words_counts_an_iterator():
     assert importlib.util.find_spec("wordfreq.aggregator") is not None, "aggregation module is required"
