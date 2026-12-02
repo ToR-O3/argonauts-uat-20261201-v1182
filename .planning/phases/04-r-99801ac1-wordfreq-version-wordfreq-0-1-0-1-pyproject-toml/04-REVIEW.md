@@ -1,92 +1,74 @@
 ---
 phase: 04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml
-reviewed: 2026-12-02T06:13:21Z
+reviewed: 2026-12-02T08:26:42Z
 depth: standard
-files_reviewed: 6
+files_reviewed: 3
 files_reviewed_list:
-  - tests/test_cli.py
   - tests/test_version_distribution.py
-  - tests/test_version_output.py
   - tests/test_versioning.py
-  - wordfreq/__main__.py
   - wordfreq/versioning.py
 findings:
   critical: 0
-  warning: 1
+  warning: 0
   info: 0
-  total: 1
+  total: 0
   necessity: 0
-status: issues_found
+status: clean
 ---
 
-# Phase 04 Code Review Report
+# Phase 04: 独立コードレビュー
 
 ## Summary
 
-指定された6ファイルを全文レビューし、CLIから呼ぶ集計・整形・入力・語抽出モジュール、および実環境の `importlib.metadata` の所有一覧・版・実パス処理も確認した。承認済みOpenSpec、統合PRD、04-CONTEXT、04-01〜05-PLANを判定根拠とした。
+**結果: 指摘0件。** 明示された3ファイルを全文、standard深度でレビューした。今回の範囲で再現・立証できる不具合、セキュリティ欠陥、試験信頼性の欠陥は見つからなかった。これはPhase全体の受入・完了判定ではない。
 
-**結果:** Warning 1件（分類 **BLOCKER**）。通常のsetuptoolsビルドがソース側に残す `wordfreq.egg-info` によって、ソース版の未正規化表記が配布版の正規化済み表記へ切り替わる。セキュリティ欠陥・クラッシュとしてのCriticalは確認していないが、この公開動作違反は出荷前の修正が必要。
+判定根拠として承認済み `04-CONTEXT.md` と `04-AD-102-ADDENDUM.md` を読み、`wordfreq/__main__.py` の呼出・診断・終了境界、`wordfreq/__init__.py` と `pyproject.toml` も参照した。旧WR-01は旧報告の宣言ではなく、現在の分類実装と実build/installを用いる回帰の観測で再評価した。
 
-**スコープの制約:** 公式evaluation-scopeの提供結果は **degraded / no-task-commit-rows / phase-range**。SUMMARY inline YAMLの抽出不足をphase-rangeで補完したもので、`missingOnDisk=[]`。本レビューは明示された非空の6件を権威ある対象として使用し、独自のコミット範囲推測はしていない。`diff_base=7330b3abeeb775cd7621a061bd299aaaad3f1740` の差分を参照した。対象にgitignore該当なし。ルートのHERMES.md、.claudeignore、.hermes/skills、.agents/skillsは不在で、公式 `query agent-skills gsd-code-reviewer --skills-only` の出力は空だった。
+### スコープと来歴
 
-**実行証拠:** このレビューで次を実行した。
+- 権威ある対象は指定された上記3ファイル。04-06/07の新SUMMARYのkey-filesと照合した。
+- 提供された公式resolverの来歴は **degraded / no-task-commit-rows / phase-range**。先行レビュー以後のphase-rangeで裏付けられた明示スコープとして使用した。resolverを今回独立再実行したとは主張しない。
+- 指定された `diff_base=251e285ef53e67f0bb391b5069e4889ff45399b0` と現在の対象ファイルとの差分を確認した。独自の基点推測・スコープ拡張は行っていない。
+- ルートの `HERMES.md`、`.claudeignore`、`.hermes/skills/`、`.agents/skills/` は不在。公式 `query agent-skills gsd-code-reviewer --skills-only` は成功し、出力は空。対象3ファイルにgitignore該当なし。
+- 構造解析pre-passおよび外部レビュアー証拠は提供されていない。
 
-```text
-PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest tests/test_version_distribution.py tests/test_version_output.py tests/test_versioning.py tests/test_cli.py -q -p no:cacheprovider
-303 passed in 10.81s
-```
+### 実装・境界の確認
 
-これは対象4試験モジュールの結果であり、親が報告した全体325件の再実行結果ではない。合格を正しさの根拠に置き換えず、その実行で生成された隔離ソースを追加で実行し、下記不具合を確認した。wheel試験は承認済みsetuptoolsのbuild/installに限定し、追加packageは導入していない。Windows native実測は行っておらず、改行証拠はPOSIX上のCRLFストリーム再現である。
+1. **旧WR-01のbuild後source誤分類:** `wordfreq/versioning.py:31-44` は列挙・locate実パス照合を完了してから限定除外を適用する。`21-28` の除外条件は所在の解決先が固定root直下の `wordfreq.egg-info` に完全一致する実directoryであること。TOMLの存在・版値、files取得成功を分類に使わない。これは追補の分類契約と一致する。真正性認証とは扱わない。
+2. **限定除外の境界:** `tests/test_versioning.py:299-377` は別名・入れ子・通常dist-info、欠落・file・root外symlink、所在なしprovider、所在resolve失敗、無関係候補を確認する。所在なしproviderは既存files由来identity経路へ進み、所在解決失敗はVersionErrorのcauseに残る。
+3. **sourceの版・失敗:** `tests/test_version_distribution.py:160-252` は同一定義のbuild前後sourceを未正規化 `01.02.003`、wheelをZIP METADATA由来 `1.2.3` と別々にassertする。実build由来egg-infoの存在・locate・正規化版を確認したうえで、不正/欠落TOMLと到達確認付きPermissionErrorを公開CLIのstdout/stderr/終了値で検証する。共有source定義の非破壊もassertしている。
+4. **実wheel混在のfail-closed:** `wordfreq/versioning.py:43-84,107-112` はegg-info除外後の通常候補に従来のfiles・版・identity検証を適用し、失敗からsourceへ戻らない。`tests/test_version_distribution.py:341-405` は正常TOMLと実source egg-infoが同居する実wheelに対して15種の破損を作り、自然列挙とegg-info先頭/末尾の全結果を個別assertする。正常混在と同一metadata重複の対照もある。順序操作は実Distributionの列挙順のみで、resolverやCLI出力を置換していない。
+5. **呼出境界:** `wordfreq/__main__.py:85-101` はresolverからのVersionErrorを取得失敗診断・終了1に変換し、成功時だけbytes出力へ進む。resolver自体は標準入出力・終了を所有せず、今回の変更でその境界は変わっていない。
 
-**Necessity:** 必須referenceを読み、外部TOML・配布メタデータの検証、短いwrite、shutdownの防御、試験用境界を評価した。信頼境界・承認済み失敗契約・テストシームに根拠があるため、証明できるnecessity指摘は0件。
+### 独立実行証拠
 
-E-04-01/02のunclassified/unresolved、およびdescriptor-lessのflagged-unverified prohibitionは **manual-onlyのまま**。本レビューはそれらの自動解決・承認・新たな人間判断の選択を行わない。構造解析・外部レビュアー証拠は提供されていない。
-
-## Narrative Findings (AI reviewer)
-
-### Warnings
-
-#### WR-01: ソースビルド後のegg-infoを通常導入の所有者と誤認し、表示版が変わる
-
-**Classification:** BLOCKER
-
-**File:** `wordfreq/versioning.py:24-30,35-38,61-70,94-96`
-
-**関連する試験:** `tests/test_version_distribution.py:44-49,156-166`
-
-**Issue:** `metadata.distributions(name="wordfreq")` はwheelの `.dist-info` だけでなく、ソース直下に生成された `.egg-info` も返す。現在の分類は `locate_file("wordfreq/__init__.py")` が実行ファイルと一致するだけでこの候補を通常導入とみなし、その `files` に実行ファイルがあればメタデータの版を採用する。setuptoolsがソースビルド時に生成する `wordfreq.egg-info/SOURCES.txt` にも `wordfreq/__init__.py` があるため、この照合は通過する。結果として、同じソースのCLIがビルド前は `01.02.003`、ビルド後は `1.2.3` を表示する。ソースのTOML自体は変わっていない。
-
-これはOpenSpec「パッケージ定義との版の一致」（`openspec/changes/r-99801ac1/specs/cli-version/spec.md:33-35,54-57`）および04-CONTEXT D-06の、ソースでは未正規化文字列を保つ契約に反する。AD-102のlocate先行分類は実装されているが、その分類条件が通常wheel以外のビルド生成物にも成立することを見落としている。
-
-**Evidence / 再現:** 本レビューの303件実行に含まれる `normalized_install` が、承認済みの実setuptoolsビルドで次のソースを生成した。
+本レビューで以下を実行した。親の全389件結果を独立正当性証明に流用していない。
 
 ```text
-/home/Yuki/workspace/argonauts-uat-v111-20261122/home/.hermes/profiles/argonauts-uat-builder/cache/scratch/pytest-of-Yuki/pytest-45/normalized-wheel0/source
-```
-
-read_fileで確認した値:
-
-- 同ディレクトリの `pyproject.toml:7`: `version = "01.02.003"`
-- `wordfreq.egg-info/PKG-INFO:3`: `Version: 1.2.3`
-- `wordfreq.egg-info/SOURCES.txt:2`: `wordfreq/__init__.py`
-
-このソースディレクトリをcwdとして、ソースを変更せず実行:
-
-```text
-PYTHONDONTWRITEBYTECODE=1 python3 -m wordfreq --version
-stdout: wordfreq 1.2.3\n
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -p no:cacheprovider tests/test_versioning.py tests/test_version_distribution.py -q --basetemp "$TMPDIR/phase04-independent-review"
+152 passed in 11.84s
 exit: 0
 ```
 
-別実行の `od -An -tx1` でもstdoutは `77 6f 72 64 66 72 65 71 20 31 2e 32 2e 33 0a` と確認した。期待値は `wordfreq 01.02.003\n` である。標準ライブラリの `Distribution.files` はSOURCES.txtも読み、`PathDistribution.locate_file` はメタデータディレクトリの親から解決するため、実際のcalleeの挙動とも一致する。
+実wheel build/install、build前後source、不正定義・読取障害、混在破損・正常対照を含む対象2試験モジュールの実行結果である。全suiteの再実行結果ではない。試験合格だけでcleanにせず、上記の分類順序・所有検証・例外伝播・assertの境界も全文読解した。`git diff --check -- tests/test_version_distribution.py tests/test_versioning.py wordfreq/versioning.py` も終了0。
 
-既存試験は `build_wheel` のビルド**前**にだけソース版をassertし、正規化テストではビルド**後の導入先**だけをassertしている。このため全303件が合格しても、このソース状態の誤分類は検出されない。
+build/installは承認済み追補が再利用を認めた既存setuptoolsによる隔離ローカルwheel検証の範囲。新package・実行依存・公開配布の保証は追加していない。SUS / unknown-downloadsの既存判断を安全性認定に昇格させない。
 
-**Fix:** ソースビルド由来の `.egg-info` を通常wheelの `.dist-info` 所有候補と区別し、ビルド生成物だけでソース経路から配布版へ切り替えないよう分類を修正する。真のwheel所有候補に対するlocate先行・RECORD破損時fail-closed・異なる複数所有者拒否は維持する。単に「近くにTOMLがあれば常に優先」へ変更すると、既存のwheel破損試験が要求するfallback禁止を壊すため不可。`build_wheel` / 正規化試験に、同一ソースをビルド後にも実行して `01.02.003` を維持するassertを追加し、同時に導入先は `1.2.3` を表示することを確認する。
+### Necessityと未解決事項
+
+`necessity-review.md` を読んで評価した。TOML・配布メタデータは外部ファイルの信頼境界であり、失敗契約の検査やproviderのテストシームについて、不要であると立証できる指摘はない。necessityは0件で、totalへの加算はしていない。
+
+**E-04-01/02はunclassified/unresolvedのまま保持する。descriptor-less禁止事項2件もmanual-only / flagged-unverifiedのまま。** 本レビューは新たなdescriptor、backstop、override、人の受容を作成しない。Windows native実測は行っておらず、既存Windows改行証拠はPOSIX上のCRLF stream再現という限定を維持する。既存 `04-VERIFICATION.md` のgaps_foundを本報告で書き換えたことにはせず、独立phase再検証と人間判断は別に残る。
+
+## Narrative Findings (AI reviewer)
 
 ### Critical Issues
 
 該当なし。
+
+### Warnings
+
+該当なし。旧WR-01の実装上の問題は、承認済み限定分類と本レビューの実build回帰で再現せず、新規指摘として残す根拠はなかった。
 
 ### Info
 
@@ -96,4 +78,4 @@ exit: 0
 
 Reviewer: gsd-code-reviewer / standard
 
-書込みは本04-REVIEW.mdのみ。製品ソース・承認済み仕様・計画は変更せず、commit・push・PR・merge・kanban操作は行っていない。
+永続成果物の書込みは本04-REVIEW.mdのみ。source・tests・承認済み文書・STATE・ROADMAPは変更していない。試験一時生成物はprofile scratch配下。commit・公開・merge・board遷移は行っていない。
