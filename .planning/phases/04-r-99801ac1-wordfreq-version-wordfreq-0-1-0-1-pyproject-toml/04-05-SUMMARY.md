@@ -18,7 +18,7 @@ provides:
   - 同一定義の未正規化sourceと正規化wheelの比較
   - 実導入METADATAとRECORDの破損・別配布・複数所有者のfail-closed試験
   - 重複Versionヘッダーと不正所有hashの拒否
- affects: []
+affects: []
 actuals:
   tokens: 3214.25
   tasks: 2
