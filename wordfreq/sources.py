@@ -40,9 +40,9 @@ class ExclusionFileSource:
             try:
                 if not stat.S_ISREG(os.fstat(descriptor).st_mode):
                     raise OSError("not a regular file")
-                with open(descriptor, "r", encoding="utf-8-sig", newline="",
+                with open(descriptor, "r", encoding="utf-8", newline="",
                           closefd=False) as source:
-                    return source.read()
+                    return source.read().removeprefix("\ufeff")
             finally:
                 os.close(descriptor)
         except (OSError, UnicodeDecodeError) as error:
