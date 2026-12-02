@@ -524,6 +524,34 @@ def test_package_declares_only_development_dependencies():
     assert config["tool"]["setuptools"]["packages"] == ["wordfreq"]
 
 
+@pytest.mark.parametrize("output_format,expected", [
+    ("text", b"1\tpear\n"),
+    ("json", b'[{"word": "pear", "count": 1}]\n'),
+])
+def test_readme_exclude_example(tmp_path, output_format, expected):
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "## 使い方" in readme
+    assert "```sh\n" in readme
+    example = readme.split("```sh\n", 1)[1].split("```", 1)[0]
+    assert "apple apple pear" in example
+    assert "APPLE" in example
+    command = "python3 -m wordfreq input.txt --exclude exclude.txt --top 2"
+    assert command in example
+    assert "1\\tpear\\n" in readme
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    result = subprocess.run(
+        ["sh", "-c", example], cwd=tmp_path, env=env,
+        capture_output=True, timeout=10,
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"1\tpear\n", b"")
+    assert (tmp_path / "input.txt").read_bytes() == b"apple apple pear\n"
+    assert (tmp_path / "exclude.txt").read_bytes() == b"APPLE\n"
+    result = run_cli_bytes("input.txt", "--exclude", "exclude.txt", "--top", "2",
+                           "--format", output_format, cwd=tmp_path, env=env)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+
+
 def test_readme_runs_as_json_from_repository_without_installation():
     result = run_cli(ROOT / "README.md", "--format", "json")
     assert result.returncode == 0, result.stderr
