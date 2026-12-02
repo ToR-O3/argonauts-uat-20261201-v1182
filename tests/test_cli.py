@@ -28,6 +28,26 @@ def run_cli_bytes(*args, cwd=ROOT, env=None):
     )
 
 
+@pytest.mark.parametrize("output_format,use_exclusion,expected", [
+    ("text", False, b"2\t2026\n2\tcat\n1\tan\n"),
+    ("json", False,
+     b'[{"word": "2026", "count": 2}, {"word": "cat", "count": 2}, '
+     b'{"word": "an", "count": 1}]\n'),
+    ("text", True, b"2\t2026\n1\tan\n"),
+    ("json", True, b'[{"word": "2026", "count": 2}, {"word": "an", "count": 1}]\n'),
+])
+def test_short_tracer_outputs(tmp_path, output_format, use_exclusion, expected):
+    path = tmp_path / "input.txt"
+    exclusion = tmp_path / "exclude.txt"
+    path.write_bytes(b"a I an cat cat 7 2026 2026")
+    exclusion.write_bytes(b"CAT\n")
+    options = ["--exclude", exclusion] if use_exclusion else []
+    result = run_cli_bytes(path, "--exclude-short", "--format", output_format, *options)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == b"a I an cat cat 7 2026 2026"
+    assert exclusion.read_bytes() == b"CAT\n"
+
+
 @pytest.mark.parametrize("data", [b"\xef", b"\xef\xbb"])
 @pytest.mark.parametrize("output_format", ["text", "json"])
 def test_exclude_incomplete_bom_is_decode_error(tmp_path, data, output_format):
