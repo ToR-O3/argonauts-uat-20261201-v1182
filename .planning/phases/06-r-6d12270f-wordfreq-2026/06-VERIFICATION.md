@@ -1,12 +1,20 @@
 ---
 phase: 06-r-6d12270f-wordfreq-2026
-verified: "2026-12-02T18:58:31Z"
+verified: "2026-12-02T19:06:58Z"
 status: human_needed
 score: 10/10 must-haves verified
 covered_files: [".argonauts-line/framework-answers.json", ".argonauts-line/questions.json", ".planning/REQUIREMENTS.md", ".planning/ROADMAP.md", ".planning/config.json", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-01-PLAN.md", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-01-SUMMARY.md", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-02-PLAN.md", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-02-SUMMARY.md", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-03-PLAN.md", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-03-SUMMARY.md", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-CONTEXT.md", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-EXECUTION-GATE.md", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-PROBE-INPUT.json", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-REVIEW.md", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-SECURITY.md", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-SOURCE-AUDIT.md", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-VALIDATION.md", ".planning/phases/06-r-6d12270f-wordfreq-2026/06-planner-probes.cjs", "_bmad-output/initiative-r-6d12270f/architecture-r-6d12270f/architecture-r-6d12270f.md", "_bmad-output/initiative-r-6d12270f/prd/prd-r-6d12270f.md", "openspec/changes/r-6d12270f/specs/short-word-filter/spec.md", "pyproject.toml", "tests/test_aggregator.py", "tests/test_cli.py", "tests/test_sources.py", "wordfreq/__main__.py", "wordfreq/aggregator.py", "wordfreq/formatters.py", "wordfreq/sources.py", "wordfreq/tokenizer.py"]
-covered_digest: "v4:sha256:73456f00ff7f92f7218f23849cb47aa51166bdc34da6637b75ebbb28d6075cad"
+covered_digest: "v4:sha256:fb7c27a56691deaca1d88b3f30a26a42db70e9bfc2894ef578fd3eb4bbc557a3"
 behavior_unverified: 0
 overrides_applied: 0
+re_verification:
+  previous_status: human_needed
+  previous_score: 10/10
+  previous_verified: "2026-12-02T18:58:31Z"
+  reason: "最終追跡文書保存後のstaleに対する限定再検証"
+  gaps_closed: []
+  gaps_remaining: []
+  regressions: []
 decision_coverage:
   honored: 0
   total: 0
@@ -68,9 +76,28 @@ human_verification:
 
 **Phase Goal:** wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。
 
-**Verified:** 2026-12-02T18:58:31Z
+**Verified:** 2026-12-02T19:06:58Z
 **Status:** human_needed
-**Re-verification:** No — initial verification（開始時に06-VERIFICATION.mdなし）
+**Re-verification:** Yes — 最終追跡文書保存後の限定再検証。初回実行証拠は2026-12-02T18:58:31Zの独立報告から保持し、今回の追加実行と区別する。
+
+## 最終保存後の限定再検証
+
+対象HEADは `1bde25d`。開始時の公式 `query verification.status .planning/phases/06-r-6d12270f-wordfreq-2026` は `stale` / exit0を返した。frontmatterをstaleへ書き換えず、入力変更を確認した。
+
+- `git diff --name-status 047c3b6..HEAD` はSTATE、EXECUTION-GATE、追加UAT、追加VERIFICATIONだけ。covered_filesとの交差で既存入力の変更は **06-EXECUTION-GATE.mdのみ**。実diffは停止契約の最後の一段落を未来形から独立検証実績と6 pending保存へ置換したもので、製品や契約変更ではない。
+- `git diff --name-only 047c3b6 -- wordfreq tests pyproject.toml openspec _bmad-output .planning/phases/06-r-6d12270f-wordfreq-2026` と他covered追跡文書の個別差分照合で、製品・試験・全3 PLAN/SUMMARY・仕様・設計・CONTEXT・probe・監査記録に新しい変更なし。既存dirty REQUIREMENTS.mdはREQ-06/07追加とPendingのまま、mtimeは2026-12-03 00:54:29 +0900で初回検証前。未追跡covered入力framework-answers/questionsのmtimeも03:34:03/03:31:24 +0900で初回検証前であり、保存済みG2/I1を全文読んで受容追加がないことを確認した。既存state.json dirtyも初回検証前。これらcaller-owned差分は今回の変更と混同しない。
+- STATEとUATを全文照合し、UATの6 test/expectedが本書の6人間項目と一致し、全6件 `[pending]`、passed=0であることを確認。STATE:31の古い独立検証未実行という文言はSTATE:85が履歴として明示的に上書きしており、現在位置はhuman_neededのまま。04/05のVERIFICATIONもhuman_neededを現物検索で再確認した。I1 manual-onlyは処置であって受容ではない。
+- 公式 `query roadmap.get-phase 06` は再びsuccess_criteria=[] / mode=null。全PLANの10 truths、REQ-06/07、2 prohibitionsを削らず保持。追加human-check blockおよび明示shell probe参照は全PLAN/SUMMARY読取りでなし、全rootの `*probe*.sh` 探索も0件。wordfreq/testsのdebt-marker検索も該当なし。
+- 公式 `query verify.artifacts` を全3 PLANで再実行し4/4、1/1、1/1、すべてexit0。`query verify.key-links` は0/3、0/2、0/2、すべてexit1で `Target not referenced in source` を再現した。下記の負結果と実WIREDの区別を維持。実sourceを再読し、相対import、条件filter、excluded第二引数、formatter、実 `-m wordfreq` helperの接続とデータフローに変化がないことを確認した。
+- 今回の追加named check: `PYTHONDONTWRITEBYTECODE=1 timeout 10 python3 -m pytest tests/test_aggregator.py::test_short_filter_lazy_once tests/test_cli.py::test_short_help_and_alias_contract 'tests/test_sources.py::test_exclusion_source_special_and_race[close-decode]' -q -p no:cacheprovider` → **44 passed in 3.39s / exit0**。遅延遷移、help/alias優先、cleanupを実再確認。初回B1〜B4の195 passedは以前の実行証拠として保持し、今回195件を再実行したとは主張しない。Full suite再実行なし。
+- `timeout 10 node .planning/phases/06-r-6d12270f-wordfreq-2026/06-planner-probes.cjs` → exit0、2件ともunverified/flagged=true/tier=nullを再確認。これは禁止事項受容の証明ではない。`git diff --check` exit0。agent-skills queryは正常空出力、追加skill loadは工程scope guardに拒否され、設定は変更していない。
+- 同じcovered入力集合への公式 `query verification.fingerprint` が新digestを返した。covered_filesは前回と同じ公式配列、covered_digestは上記CLI出力をそのまま採用し、手計算のhashなし。STATE/UATは既存coverage集合に含まれておらず、VERIFICATION自身も自己包含しない。実変更入力とstaleの発生が整合するためEXECUTION-GATEの実績保存に対応して更新する。時刻は `date -u +%Y-%m-%dT%H:%M:%SZ` の実出力。
+
+**判定:** 実装gapの追加なし。A1・edge2・prohibition2・help/診断の明瞭さの6項目をUNCERTAIN（WARNING、人間判断待ち）のまま保持し、動作truth10/10と人間受容を分離する。statusは **human_needed** のみ。今回編集したのは本VERIFICATIONだけで、commitや状態遷移を行わない。
+
+### Advisory (New Scope, Unevidenced)
+
+なし。新しい未立証blockerやscope拡張は持ち込んでいない。
 
 ## Goal Achievement
 
@@ -137,7 +164,7 @@ STATIC/DISCONNECTED/HOLLOW_PROPなし。試験の固定期待値・観測用空l
 
 ### Behavioral Spot-Checks
 
-親のQuick532/28.94s、review補助508、regression788/43.20sは親gateの記録として読んだが、以下の証拠には代用しない。今回、Full suiteは再実行していない。新package導入・build/install・server起動はなし。試験入力はTMPDIR配下の隔離fixtureであり製品/承認正本を変更しない。
+親のQuick532/28.94s、review補助508、regression788/43.20sは親gateの記録として読んだが、以下の証拠には代用しない。以下B1〜B4は初回独立検証時の実行証拠であり、今回の追加44件とは区別する。Full suiteは再実行していない。新package導入・build/install・server起動はなし。試験入力はTMPDIR配下の隔離fixtureであり製品/承認正本を変更しない。
 
 共通prefixは `PYTHONDONTWRITEBYTECODE=1 timeout 10 python3 -m pytest`、共通suffixは `-q -p no:cacheprovider`。各行は実行済みの一回のコマンドで、同一suiteをtruthごとに再実行していない。
 
@@ -230,5 +257,5 @@ Phase04/05の既存human_neededと各未受容事項はそのまま。それら�
 fingerprintはactive profileの公式 `query verification.fingerprint` に変更4ファイルと実証拠参照をROOT-relativeで渡した出力をそのまま転記した。PLAN/SUMMARYは公式に自動包含され、VERIFICATION自身は含めていない。
 
 ---
-_Verified: 2026-12-02T18:58:31Z_
+_Verified: 2026-12-02T19:06:58Z_
 _Verifier: gsd-verifier（独立検証）_
