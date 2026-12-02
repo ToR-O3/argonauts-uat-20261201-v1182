@@ -2,10 +2,10 @@
 gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: r-99801ac1 wordfreq --version
-status: All Phase 04 plans executed; phase verification not executed
-stopped_at: "verify:post validate-phase 04 Step 4: gap-plan selection awaiting human response; secure-phase/code-review/verifier not executed"
-last_updated: "2026-12-02T06:01:54.875Z"
-state_head: 08d4a9ae5e990c988a7f33faa95ce2ed9737b317
+status: All Phase 04 plans executed; phase verification gaps_found (WR-01; 14/17)
+stopped_at: "Phase 04 verification gaps_found: WR-01 built-source egg-info misclassification; 14/17 truths verified; no phase completion or next-stage execution"
+last_updated: "2026-12-02T06:23:44.120Z"
+state_head: 251e285ef53e67f0bb391b5069e4889ff45399b0
 progress:
   total_phases: 1
   completed_phases: 0
@@ -23,8 +23,8 @@ See: .planning/PROJECT.md
 ## Current Position
 
 Phase: 04 (r-99801ac1 wordfreq --version) — EXECUTING
-Plan: 5 of 5 (04-01/04-02/04-03/04-04/04-05 executed; phase verification pending)
-Status: All Phase 04 plans executed; phase verification not executed
+Plan: 5 of 5 (04-01/04-02/04-03/04-04/04-05 executed; phase verification found a blocking classification gap)
+Status: All Phase 04 plans executed; phase verification gaps_found (WR-01; 14/17)
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -42,9 +42,9 @@ Progress: [░░░░░░░░░░] 0%
 
 ## Session
 
-**Last session:** 2026-12-02T06:01:54.727Z
-**Stopped at:** verify:post validate-phase 04 Step 4: gap-plan selection awaiting human response; secure-phase/code-review/verifier not executed
-**Resume file:** .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-VALIDATION.md
+**Last session:** 2026-12-02T06:23:44.084Z
+**Stopped at:** Phase 04 verification gaps_found: WR-01 built-source egg-info misclassification; 14/17 truths verified; no phase completion or next-stage execution
+**Resume file:** .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-VERIFICATION.md
 
 ## Decisions
 
@@ -56,4 +56,5 @@ Progress: [░░░░░░░░░░] 0%
 
 ### Blockers
 
-- validate-phase 04 Step 4 awaiting explicit choice: Fix all gaps / Skip — mark manual-only / Cancel. No saved answer; phase verification missing.
+- validate-phase Step 4の保存済み回答「Skip — mark manual-only」は反映済み。E-04-01/02とdescriptor-less prohibition 2件は未検証のまま。
+- 独立phase verifier: gaps_found / 14/17。WR-01: build後sourceのegg-info誤分類が未正規化版と取得失敗契約を破る。修正・再検証が必要。phase.complete、gap計画、次工程は開始していない。
