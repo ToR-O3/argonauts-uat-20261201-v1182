@@ -2,10 +2,10 @@
 gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定
-status: All 7 plans executed; paused at validate-phase Step 4 decision; verification stale; four human flags unresolved
-stopped_at: validate-phase 04 Step 4 decision required after gap implementation; 389 tests pass; verification stale
-last_updated: "2026-12-02T08:17:27.373Z"
-state_head: 3f752d700ac226b37c3fe3dc6f1c68acd74584f6
+status: All 7 plans executed; WR-01 closed; verification human_needed; four human flags unresolved
+stopped_at: Phase 04 verification human_needed; WR-01 closed; four pending human judgments saved to UAT; no advancement
+last_updated: "2026-12-02T08:36:37.451Z"
+state_head: be9cdd9fdbdbbd490fdf7c61441913f54321ca3b
 progress:
   total_phases: 1
   completed_phases: 0
@@ -24,7 +24,7 @@ See: .planning/PROJECT.md
 
 Phase: 04 (r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定) — EXECUTING
 Plan: 7 of 7
-Status: All 7 plans executed; paused at validate-phase Step 4 decision; verification stale; four human flags unresolved
+Status: All 7 plans executed; WR-01 closed; verification human_needed; four human flags unresolved
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -44,8 +44,8 @@ Progress: [░░░░░░░░░░] 0%
 
 ## Session
 
-**Last session:** 2026-12-02T08:17:27.302Z
-**Stopped at:** validate-phase 04 Step 4 decision required after gap implementation; 389 tests pass; verification stale
+**Last session:** 2026-12-02T08:36:37.397Z
+**Stopped at:** Phase 04 verification human_needed; WR-01 closed; four pending human judgments saved to UAT; no advancement
 **Resume file:** .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-GAP-EXECUTION.md
 
 ## Decisions
@@ -61,4 +61,4 @@ Progress: [░░░░░░░░░░] 0%
 ### Blockers
 
 - validate-phase Step 4の保存済み回答「Skip — mark manual-only」は反映済み。E-04-01/02とdescriptor-less prohibition 2件は未検証のまま。
-- 過去の独立phase verifierはgaps_found / 14/17。今回04-06/07は実装済み、全389試験合格。公式verification.statusは修正対象の変更によりstaleであり、WR-01閉鎖の独立再検証はまだ実施していない。validate-phase Step 4の今回の必須選択で停止。secure-phase再監査、code-review、verifier、phase.complete、次工程は未実施。
+- 過去の独立phase verifierはgaps_found / 14/17。今回の独立再検証でWR-01を閉鎖し旧17/17・追加込み26/26を確認。独立全389試験合格。正式verification.statusはhuman_needed。4件の未受容判断を04-UAT.mdへpending保存済み。Nyquist partial、secure-phase ASVS L1の14脅威closed、独立standard code-review clean。人の確認はマージ時に案内し、phase.complete・verify-work・次工程・公開は実行しない。
