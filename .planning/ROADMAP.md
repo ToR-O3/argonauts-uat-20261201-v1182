@@ -12,7 +12,7 @@
 |-------|----------------|--------|-----------|
 | 4. r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定 | 7/7 | In Progress | - |
 | 5. r-f410a419 wordfreq に --exclude FILE の選択肢を足す。FILE には集計から外す単語を1行に1語で書く（空行と # で始まる行は読み飛ばす）。大文字と小文字は区別しない（今の集計と同じく小文字にそろえて比べる）。FILE が無 | 4/4 | In Progress | - |
-| 6. r-6d12270f wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。 | 1/3 | In Progress | - |
+| 6. r-6d12270f wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。 | 2/3 | In Progress | - |
 
 ### Phase 4: r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定
 
@@ -66,14 +66,14 @@ Plans:
 **Goal:** wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。
 **Requirements**: REQ-06, REQ-07
 **Depends on:** Phase 5
-**Plans:** 1/3 plans executed
+**Plans:** 2/3 plans executed
 
 Plans:
 **Wave 1**
 - [x] 06-01-PLAN.md — 固定2文字・数字・FILE併用のproduction tracerと任意/遅延API契約
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 06-02-PLAN.md — Unicode/数字の全シナリオとtext/JSON厳密bytes
+- [x] 06-02-PLAN.md — Unicode/数字の全シナリオとtext/JSON厳密bytes
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 06-03-PLAN.md — 引数/入力失敗/helpとG2限定alias上書き・既存全回帰
