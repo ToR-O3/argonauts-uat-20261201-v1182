@@ -54,9 +54,41 @@ python3 -m wordfreq input.txt --exclude exclude.txt --top 2
   ファイルを検査せず、標準エラーに案内し、標準出力なしで終了コード2を返します。
 - `--help` は除外指定の用途・規則を案内します。`--exclude missing.txt --help` は存在確認せず案内を標準出力へ出し、標準エラーは空で終了コード0です。
   ただし `--exclude --help` は先にFILE不足が見つかるため、ヘルプより引数エラーを優先します（終了2、標準出力なし、ファイル取得なし）。
-- 解析と `--top`・空FILEの検証後、除外ファイル、入力ファイルの順に取得します。
+- 解析と `--top`・`--min-count`・空FILEの検証後、除外ファイル、入力ファイルの順に取得します。
   `--top 0` などの引数エラーは、除外ファイルの不存在より優先します。
 - 除外の不存在、非通常ファイル、権限不足、不正UTF-8は、除外ファイルという役割・指定パス・原因を標準エラーへ示し、終了コード2です。
   除外取得成功後の入力取得失敗は従来の終了コード1です。
   両方不存在（同一の不存在パスを指定した場合も含む）なら除外失敗2を先に報告します。
   これらの失敗では標準出力とトレースバックは出しません。
+
+## Usage
+
+Use `--min-count N` to set the minimum count (default: 1): exclude words with count < N,
+keep count >= N. N must be >= 1; a smaller value is an argument error (exit code 2).
+The filter is applied before top selection, including the default top 10.
+Omitting the option or specifying 1 preserves existing text and JSON results.
+
+Prerequisites: `python3` must run a compatible Python and this repository's wordfreq
+from the repository root. `sample.txt` must not already exist in that root.
+If it exists, do not overwrite it: use a separate working copy containing wordfreq
+and this README instead. Save this input as a UTF-8 `sample.txt`:
+
+```text
+apple apple apple banana banana cherry
+```
+
+Run this single command from that repository root:
+
+```sh
+python3 -m wordfreq sample.txt --min-count 2 --top 5
+```
+
+Expected standard output (actual tabs and a final newline); exit code 0, empty stderr:
+
+```text
+3	apple
+2	banana
+```
+
+Delete the `sample.txt` you created whether the command succeeds or fails.
+Never remove or replace a pre-existing sample file.
