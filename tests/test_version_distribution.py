@@ -278,15 +278,11 @@ FAILURES = ["metadata-missing", "version-missing", "version-empty", "version-con
             "multiple-owner-different-version"]
 
 
-@pytest.mark.parametrize("damage", FAILURES)
-def test_wheel_ownership_failures(wheel_install, tmp_path, damage):
-    site = tmp_path / "site"
-    shutil.copytree(wheel_install["site"], site)
+def damage_wheel_owner(site, damage):
+    assert damage in FAILURES
     info, = site.glob("wordfreq-*.dist-info")
     metadata = info / "METADATA"
     record = info / "RECORD"
-    # Valid nearby source definition must not hide an installed-owner failure.
-    (site / "pyproject.toml").write_bytes((ROOT / "pyproject.toml").read_bytes())
     original = metadata.read_bytes()
     version_line = b"Version: 0.1.0\n"
     assert version_line in original
@@ -321,6 +317,15 @@ def test_wheel_ownership_failures(wheel_install, tmp_path, damage):
         shutil.copytree(info, second)
         if damage.endswith("different-version"):
             (second / "METADATA").write_bytes(original.replace(version_line, b"Version: 99\n"))
+
+
+@pytest.mark.parametrize("damage", FAILURES)
+def test_wheel_ownership_failures(wheel_install, tmp_path, damage):
+    site = tmp_path / "site"
+    shutil.copytree(wheel_install["site"], site)
+    # Valid nearby source definition must not hide an installed-owner failure.
+    (site / "pyproject.toml").write_bytes((ROOT / "pyproject.toml").read_bytes())
+    damage_wheel_owner(site, damage)
     result = installed_cli(site, tmp_path, "--version")
     assert result.stdout == b""
     assert result.stderr == b"wordfreq: unable to obtain version\n"
@@ -331,3 +336,70 @@ def test_duplicate_discovery_of_same_metadata_is_not_ambiguous(wheel_install, tm
     site = wheel_install["site"]
     assert_version(installed_cli(site, tmp_path, "--version", extra_sites=(site,)),
                    wheel_install["oracle"])
+
+
+def mixed_wheel_site(wheel_install, normalized_install, tmp_path):
+    site = tmp_path / "site"
+    shutil.copytree(wheel_install["site"], site)
+    (site / "pyproject.toml").write_bytes((ROOT / "pyproject.toml").read_bytes())
+    shutil.copytree(normalized_install["source"] / "wordfreq.egg-info",
+                    site / "wordfreq.egg-info")
+    assert wheel_install["oracle"] == "0.1.0"
+    assert normalized_install["oracle"] == "1.2.3"
+    probe = isolated_python(site, tmp_path, '''
+from importlib import metadata
+owners = list(metadata.distributions(name="wordfreq"))
+assert len(owners) == 2
+assert all(Path(dist.locate_file("wordfreq/__init__.py")).resolve() == executing
+           for dist in owners)
+versions = {Path(dist._path).name: dist.version for dist in owners}
+assert versions == {"wordfreq-0.1.0.dist-info": "0.1.0", "wordfreq.egg-info": "1.2.3"}
+assert executing.is_relative_to(Path(sites[0]))
+''')
+    assert probe.stdout == b""
+    assert probe.stderr == b""
+    assert probe.returncode == 0
+    return site
+
+
+def ordered_mixed_cli(site, cwd, egg_first, duplicate=False):
+    # Reorder real Distribution objects only; invoke the real public CLI next.
+    return isolated_python(site, cwd, '''
+from importlib import metadata
+import runpy
+owners = list(metadata.distributions(name="wordfreq"))
+owners.sort(key=lambda dist: Path(dist._path).name == "wordfreq.egg-info",
+            reverse=sys.argv[2] == "True")
+assert (Path(owners[0]._path).name == "wordfreq.egg-info") == (sys.argv[2] == "True")
+if sys.argv[3] == "True":
+    owners = [*owners, *owners]
+def distributions(**kwargs):
+    assert kwargs == {"name": "wordfreq"}
+    return iter(owners)
+metadata.distributions = distributions
+sys.argv = ["wordfreq", "--version"]
+runpy.run_module("wordfreq", run_name="__main__", alter_sys=True)
+''', egg_first, duplicate)
+
+
+@pytest.mark.parametrize("damage", FAILURES)
+def test_wheel_corruption_with_source_egg_info(wheel_install, normalized_install,
+                                               tmp_path, damage):
+    site = mixed_wheel_site(wheel_install, normalized_install, tmp_path)
+    damage_wheel_owner(site, damage)
+    results = [installed_cli(site, tmp_path, "--version"),
+               ordered_mixed_cli(site, tmp_path, True),
+               ordered_mixed_cli(site, tmp_path, False)]
+    for result in results:
+        assert result.stdout == b""
+        assert result.stderr == b"wordfreq: unable to obtain version\n"
+        assert result.returncode == 1
+
+
+@pytest.mark.parametrize("egg_first", [True, False])
+@pytest.mark.parametrize("duplicate", [True, False])
+def test_wheel_with_source_egg_info_control(wheel_install, normalized_install,
+                                            tmp_path, egg_first, duplicate):
+    site = mixed_wheel_site(wheel_install, normalized_install, tmp_path)
+    assert_version(installed_cli(site, tmp_path, "--version"), "0.1.0")
+    assert_version(ordered_mixed_cli(site, tmp_path, egg_first, duplicate), "0.1.0")
