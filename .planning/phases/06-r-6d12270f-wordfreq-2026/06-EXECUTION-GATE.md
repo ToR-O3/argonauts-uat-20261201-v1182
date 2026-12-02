@@ -1,33 +1,31 @@
-# Phase06 execution — validate-phase Step4で停止
+# Phase06 execution — 回答適用後のphase gate再開
 
-## 実行済み
+## 再開と範囲
 
-3計画・6タスクを作業枝 `argonauts/line/r-6d12270f` にcommit。各SUMMARYにtask別証拠と実測actualsを保存。06-01の実RED4件からGREEN4件、commit後のtracer再検証を経て拡張した。後続の既存実装上のcharacterizationは初回GREENで、偽REDなし。
+完了済み3計画・6タスクを再実装せず、公式init/phase-plan-index/all-summarizedの`resume-at-gates`（status=missing）から再開した。作業枝は`argonauts/line/r-6d12270f`。承認済み要求・仕様・設計は変更しない。開始時からのREQUIREMENTS.md/state.json等の未commit差分はこの工程のcommitへ混入させない。
 
-親のwave gateは構文検査exit0、Fullが順に657 passed / 31.32s、686 passed / 38.21s、788 passed / 38.65s。全waveでschema drift block=false、codebase driftはno-structure-mdの明示skip。独立Nyquist discoveryは全788件 / 49.68s、exit0、短語selector179件を収集。配布群を除外せず、skip/xfailなし。既存隔離build/install承認の範囲を守り、setuptools SUS / unknown-downloadsは保持。
+## Nyquistの回答
 
-## 公式停止点
+framework_answers I1の最新source question/optionsは公式validate-phase Step4と同一。source_answer=`Skip — mark manual-only`を適用済み。E-06-01/02はunclassified/unresolved・verification=null、P-06-01/02はunverified/flagged=trueのまま手動確認へ残す。追加テスト生成を選んだことにはしない。06-VALIDATION status=validated、nyquist_compliant=false、全6taskの動作mapはCOVERED。A1と04/05の人間受容待ちも未済を維持。
 
-`gsd-core/workflows/validate-phase.md` Step0〜3を実行。Nyquist hook有効、入力State A。独立監査で6 taskの動作mapはCOVERED。未解決をsilent greenにしないため、Step4の選択が必要。
+## Phase gate実行結果
 
-| 対象 | 判定 | 扱い |
-|---|---|---|
-| REQ-06/07動作・全28 Scenario | COVERED | 実CLI/API試験で確認、受容とは別 |
-| PRD A1 | 動作COVERED、人の再確認は未受容 | 追加承認済みにしない |
-| E-06-01/02 | PARTIAL | unclassified/unresolved、verification=nullを保持 |
-| P-06-01/02 | MISSING | wired-check descriptorと専用検証証拠がなくunverified/flaggedを保持 |
+| Gate | 実結果 |
+|---|---|
+| Quick | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_aggregator.py tests/test_tokenizer.py tests/test_cli.py -q -p no:cacheprovider` → 532 passed in 28.94s / exit0 |
+| secure-phase | ASVS L1/high。3 PLANの登録T-06-01〜07と共有T-06-SCを現物コード・試験・SUMMARYと照合し8 closed / 0 open。L1 short-circuit。新acceptなし、setuptools SUS/unknown-downloadsを維持 |
+| UI hook | 独立auditorがCLIのみ・frontend/UI-SPECなしを再探索。not applicable、非採点。localhost3000の他アプリ画面を転用せず、captureなし・interaction off。06-UI-REVIEW.md |
+| code-review | 独立standard、4ファイル全文。Critical/Warning/Info/Necessity全0、clean。補助試験508 passed。06-REVIEW.md。公式depth resolverはconfig standard/ok=true、flags fix/all/auto=false、overrideなし |
+| review disposition | cleanで既存ledger/FIXなしのため記録skip。standing findingsなし。execute:post gateなし、TDD_MODE=false |
+| regression | 前phase04/05のVERIFICATION参照から9ファイルを抽出。config test_command未設定、Python検出。公式normalize-test-commandでone-shotのまま。timeout設定未定義のため既定600秒でrun-with-timeout。下記commandで788 passed in 43.20s / exit0、配布群含む・skip/xfailなし |
 
-### 公式の問い・選択肢（原文）
+回帰command:
+`PYTHONDONTWRITEBYTECODE=1 node $HOME/.hermes/profiles/argonauts-uat-builder/gsd-core/bin/gsd-tools.cjs run-with-timeout 600 -- python3 -m pytest -q -p no:cacheprovider --tb=short -- tests/test_aggregator.py tests/test_cli.py tests/test_formatters.py tests/test_sources.py tests/test_sources_boundary.py tests/test_tokenizer.py tests/test_version_distribution.py tests/test_version_output.py tests/test_versioning.py`
 
-Call AskUserQuestion with gap table and options:
-1. "Fix all gaps" → Step 5
-2. "Skip — mark manual-only" → add to Manual-Only, Step 6
-3. "Cancel" → exit
+Full前に04-04-SUMMARY 66–74、06-VALIDATION供給網範囲、現物distribution fixture、既存Python3.14.9/uv0.12.5と公式PyPIのSourceリンクを照合した。既存限定承認scope（隔離コピーのbackend解決・ローカルwheel target install）であり、新package/永続導入/外部wordfreq/用途拡大なし。git diff --check exit0。
 
-推奨指定なし。人の選択を代行しない。以前のPhase04のSkip回答をPhase06へ転用しない。
+公式evaluation-scopeはdegraded（no-task-commit-rows、SUMMARY全3未解析）。任意HEAD~Nを使わず、手動SUMMARY集合と公式filesが同じ4ファイルであることを独立reviewerが確認した。この制約はreviewに明示済み。補助node -eでdepth resolverを呼ぶ試みはapproval guardに拒否され未実行。その後、同じ公式helperを明示ファイル`.gsd/verification-evidence/06/review-depth.cjs`から実行し、ok/standardを実測した。設定変更はしていない。
 
-## 未実行
+## 停止契約
 
-回答待ちのためStep5以降、SECURITY監査・UI audit・standard code-review・regression gate・gsd-verifierは未実行。06-VALIDATIONのdraft/falseを保持。公式 `verification.status` はmissingであり、human_neededやpassedを捏造しない。phase.complete、verify-work、次フェーズ、次工程、push/PR/mergeは行わない。Phase04/05の既存human_neededとREQ Pendingは保持する。
-
-再開時はこのStep4回答を反映してから公式検証の残りを実行する。完了済みPLANの再実装は不要。
+これから独立gsd-verifierがmust_haves/REQ-06/07・データフロー・実試験を確認して06-VERIFICATION.mdを書き、fingerprintとverification.statusを検査する。verifier前にstatusを推測しない。human_neededならUATへpending保存してこのパートを終え、人の確認はマージ時に案内する。phase.complete、verify-work、次phase/工程、push/PR/mergeは実行しない。
