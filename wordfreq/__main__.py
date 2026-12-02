@@ -6,8 +6,8 @@ import sys
 
 from .aggregator import count_words, top_words
 from .formatters import format_json, format_text
-from .sources import FileSource, InputError
-from .tokenizer import iter_tokens
+from .sources import ExclusionFileSource, FileSource, InputError
+from .tokenizer import iter_exclusion_words, iter_tokens
 from .versioning import resolve_version, VersionError
 
 
@@ -79,6 +79,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("filename")
     parser.add_argument("--top", type=int, default=10)
     parser.add_argument("--format", choices=["text", "json"], default="text")
+    parser.add_argument(
+        "--exclude", metavar="FILE", default=None,
+        help=("exclude matching words using a UTF-8 file, one entry per line; "
+              "ignore blank lines and comments starting with # after trimming "
+              "Unicode surrounding whitespace; compare whole entries by casefold "
+              "exact match. Omitted: no exclusions. Repeated: last FILE only."),
+    )
     return parser
 
 
@@ -103,12 +110,21 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.top < 1:
         parser.error("--top must be >= 1")
+    if args.exclude == "":
+        parser.error("--exclude requires a non-empty FILE")
+    excluded = frozenset()
+    if args.exclude is not None:
+        try:
+            excluded = iter_exclusion_words(ExclusionFileSource(args.exclude).read_text())
+        except InputError as error:
+            print(f"wordfreq: exclusion file: {error}", file=sys.stderr)
+            sys.exit(2)
     try:
         text = FileSource(args.filename).read_text()
     except InputError as error:
         print(error, file=sys.stderr)
         sys.exit(1)
-    pairs = top_words(count_words(iter_tokens(text)), args.top)
+    pairs = top_words(count_words(iter_tokens(text), excluded), args.top)
     output = format_json(pairs) if args.format == "json" else format_text(pairs)
     sys.stdout.write(output)
     sys.exit(0)
