@@ -48,6 +48,60 @@ def test_short_tracer_outputs(tmp_path, output_format, use_exclusion, expected):
     assert exclusion.read_bytes() == b"CAT\n"
 
 
+def test_short_unicode_json_tracer(tmp_path):
+    path = tmp_path / "input.txt"
+    data = "\u0130 I".encode("utf-8")
+    path.write_bytes(data)
+    result = run_cli_bytes(path, "--exclude-short", "--format", "json")
+    # Preserve both code points added by casefold; do not re-extract plain i.
+    expected = b'[{"word": "i\\u0307", "count": 1}]\n'
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("text,enabled,text_bytes,json_bytes", [
+    pytest.param("ß ﬁ SS FI", True, b"2\tfi\n2\tss\n",
+                 b'[{"word": "fi", "count": 2}, {"word": "ss", "count": 2}]\n',
+                 id="casefold-expansion"),
+    pytest.param("\u0130 I", True, b"1\ti\xcc\x87\n",
+                 b'[{"word": "i\\u0307", "count": 1}]\n', id="combining-dot"),
+    pytest.param("é e\u0301", True, b"", b"[]\n", id="accent-boundary"),
+    pytest.param("cafe\u0301s cafés", True, "1\tcafe\n1\tcafés\n".encode("utf-8"),
+                 b'[{"word": "cafe", "count": 1}, {"word": "caf\\u00e9s", "count": 1}]\n',
+                 id="interior-accent"),
+    pytest.param("猫、犬 あ", True, b"", b"[]\n", id="single-cjk"),
+    pytest.param("_ __ a_b", True, b"1\t__\n1\ta_b\n",
+                 b'[{"word": "__", "count": 1}, {"word": "a_b", "count": 1}]\n',
+                 id="underscores"),
+    pytest.param("7 12 2026 2026 ２０２６ ١٢ ²", True,
+                 "2\t2026\n1\t12\n1\t١٢\n1\t２０２６\n".encode("utf-8"),
+                 b'[{"word": "2026", "count": 2}, {"word": "12", "count": 1}, '
+                 b'{"word": "\\u0661\\u0662", "count": 1}, '
+                 b'{"word": "\\uff12\\uff10\\uff12\\uff16", "count": 1}]\n',
+                 id="numeric-scripts"),
+    pytest.param("2026年 covid19 1_000 1,000 3.14", True,
+                 "1\t000\n1\t14\n1\t1_000\n1\t2026年\n1\tcovid19\n".encode("utf-8"),
+                 b'[{"word": "000", "count": 1}, {"word": "14", "count": 1}, '
+                 b'{"word": "1_000", "count": 1}, {"word": "2026\\u5e74", "count": 1}, '
+                 b'{"word": "covid19", "count": 1}]\n', id="numeric-fragments"),
+    pytest.param("7 ² 2026", False, "1\t2026\n1\t7\n1\t²\n".encode("utf-8"),
+                 b'[{"word": "2026", "count": 1}, {"word": "7", "count": 1}, '
+                 b'{"word": "\\u00b2", "count": 1}]\n', id="numeric-omitted"),
+])
+def test_short_unicode_numeric_matrix(tmp_path, output_format, text, enabled,
+                                      text_bytes, json_bytes):
+    path = tmp_path / "input.txt"
+    data = text.encode("utf-8")
+    path.write_bytes(data)
+    options = ["--exclude-short"] if enabled else []
+    result = run_cli_bytes(path, *options, "--format", output_format)
+    # Fixed independent bytes include counts, order, spelling and serialization.
+    expected = text_bytes if output_format == "text" else json_bytes
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
 @pytest.mark.parametrize("output_format", ["text", "json"])
 @pytest.mark.parametrize("repetitions", [0, 1, 2], ids=["omitted", "once", "repeated"])
 @pytest.mark.parametrize("use_exclusion", [False, True], ids=["no-file", "file"])
