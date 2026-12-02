@@ -1,11 +1,21 @@
 """Pure frequency counting, independent of input and output."""
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from typing import AbstractSet
 
 
-def count_words(tokens: Iterable[str]) -> Counter[str]:
-    """Count a token iterable without acquiring text."""
-    return Counter(tokens)
+def filter_short_words(tokens: Iterable[str]) -> Iterator[str]:
+    """Yield normalized tokens of at least two code points, unchanged."""
+    for token in tokens:
+        if len(token) >= 2:
+            yield token
+
+
+def count_words(
+    tokens: Iterable[str], excluded: AbstractSet[str] = frozenset()
+) -> Counter[str]:
+    """Count tokens not exactly present in the normalized exclusion set."""
+    return Counter(token for token in tokens if token not in excluded)
 
 
 def top_words(counts: Counter[str], n: int) -> list[tuple[str, int]]:
