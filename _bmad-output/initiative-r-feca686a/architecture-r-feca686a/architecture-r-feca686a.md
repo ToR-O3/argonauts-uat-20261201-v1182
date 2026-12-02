@@ -4,11 +4,11 @@ type: architecture-spine
 purpose: build-substrate
 altitude: feature
 paradigm: pipes-and-filters
-scope: FR-101〜FR-103とRULE-101〜RULE-103の実装単位間契約
+scope: FR-101〜FR-104とRULE-101〜RULE-103の実装単位間契約
 status: final
 created: '2026-12-02'
 updated: '2026-12-02'
-binds: [FR-101, FR-102, FR-103, RULE-101, RULE-102, RULE-103]
+binds: [FR-101, FR-102, FR-103, FR-104, RULE-101, RULE-102, RULE-103]
 sources:
   - ../prd/prd-r-feca686a.md
   - ../../product/architecture-product/architecture-product.md
@@ -21,6 +21,7 @@ sources:
   - ../../../tests/test_cli.py
   - ../../../tests/test_aggregator.py
   - ../../../pyproject.toml
+  - ../../../README.md
 ---
 
 # Architecture Spine — 最小出現回数フィルタ
@@ -52,7 +53,13 @@ sources:
 
 - **Binds:** FR-101〜FR-103、RULE-101、RULE-102。CLI、ヘルプ、CLI試験。
 - **Prevents:** 独自整数パーサーによる数値表記の差、二重解析によるhelpや重複指定の順序差、読み込み後の引数エラー。
-- **Rule:** 既存 `build_parser()` の同一ArgumentParserに `--min-count` を `type=int`、`default=1`、`metavar="N"` の通常store引数として追加する。既存の一意な長い選択肢省略、標準help action、parse_argsによる出現順の整数変換と最後の値の採用を維持する。独自の正整数変換や引数の事前走査を設けない。解析終了後は既存のtop下限検査、min_count下限検査、入力取得の順とし、min_countが1未満なら `parser.error("--min-count must be >= 1")` で終了する。整数変換・値欠落のエラーはargparseに任せる。help説明には `minimum count (default: 1); exclude words with count < N, keep count >= N` を使い、折返しは許容する。取得失敗は従来のInputError処理と終了1、引数不正は終了2・結果出力なしを維持する。
+- **Rule:** 既存 `build_parser()` の同一ArgumentParserに `--min-count` を `type=int`、`default=1`、`metavar="N"` の通常store引数として追加する。既存の一意な長い選択肢省略、標準help action、parse_argsによる出現順の整数変換と最後の値の採用を維持する。独自の正整数変換や引数の事前走査を設けない。解析終了後は既存のtop下限検査、min_count下限検査、入力取得の順とし、min_countが1未満なら `parser.error("--min-count must be >= 1")` で終了する。整数変換・値欠落のエラーはargparseに任せる。help説明には確定差分仕様の `minimum count (default: 1); exclude words with count < N, keep count >= N; N must be >= 1; applied before top selection` を使う。検証時はANSIエスケープシーケンスを除去してから連続空白を正規化し、折返し・字下げ・着色を動作差としない。取得失敗は従来のInputError処理と終了1、引数不正は終了2・結果出力なしを維持する。
+
+### AD-103 — READMEとCLIの再現契約の単一所有
+
+- **Binds:** FR-104。README編集、CLI実装、README検証。
+- **Prevents:** 文書独自の閾値の意味、別の実行経路、見本データと期待値の不一致、検証による既存ファイル破壊。
+- **Rule:** READMEの英語 `Usage` 節に説明・入力・実行コマンド・期待出力をまとめ、外部動作と例の正本は確定差分仕様の「READMEで説明と再現可能な使用例を確認」とする。既定値・包含境界・下限エラー・topより先の適用をCLIと共通にし、仕様の必須英語句を省略しない。実行はリポジトリルートの `python3 -m wordfreq sample.txt --min-count 2 --top 5` であり、別ラッパーや追加実行依存を設けない。検証担当は仕様どおりの前提を確認し、README原文のコマンド行を実行して終了0・stderr空・期待出力ブロックのUTF-8バイト完全一致を確認する。期待出力の実タブと末尾改行は正規化しない。既存sample.txtを上書きせず、その場合は別の作業コピーを使い、作成したsample.txtは成否によらず削除する。この前提と後始末もREADMEに記載する。
 
 依存方向は親AD-1のまま。新しい絞り込みもaggregator内部にあり、下位段同士は依存しない。
 
@@ -95,13 +102,15 @@ flowchart LR
 | RULE-102 不正値と案内 | CLI build_parser/main | AD-102、親AD-3 |
 | FR-102、RULE-103 絞り込み後の上位選択 | CLI、aggregator.top_words | AD-101、親AD-1、親AD-2 |
 | FR-103 ヘルプ | CLI build_parser | AD-102、親AD-3 |
+| FR-104 READMEの説明と再現例 | README.md Usage、後続README検証 | AD-103、親AD-4、差分仕様 |
 | SM-101 新規境界とSM-102 既存互換性 | 後続のaggregator単体試験・CLI subprocess試験 | AD-101、AD-102、親AD-4、差分仕様 |
 
 ## Deferred
 
 - **詳細試験の構造・実装式:** 後続計画で具体化する。API・非破壊・段順はAD-101、解析責務・優先順はAD-102で固定済み。単体試験で閾値未満/一致/超過・新Counter・元値保持、CLI試験で差分仕様全シナリオと既存回帰を確認する。整数表記、変換上限、値欠落、重複、複数エラー、helpの前後関係は差分仕様が正本であり、後続担当の裁量で変更しない。
 - **配布・環境・運用:** 親Deferredを維持する。Python/OSサポート、CI、厳密な依存版、配布先、監視・性能上限・保持義務は本featureで追加保証しない。リリース環境や大規模入力を新たに要求化するときに再検討する。
-- **拡張と文書採用:** 別の除外条件、ストリーミング化、GUI/Web、別の入出力源は対象外。要求化時に親との整合を判断する。docs入口やREADMEの更新は本工程の許可範囲外であり後続の採用時に扱う。
+- **README実装と検証:** FR-104は後回しの機能ではなく、FR-101〜FR-103と同じ実装・検証工程で扱う。本工程ではREADME本体を変更しない。現物にUsage節はなく新設対象。入力と期待出力の具体値・前提・必須英語句は差分仕様、担当間の再現契約はAD-103に従う。試験の配置や抽出コードは後続計画で決める。
+- **拡張と文書採用:** 別の除外条件、ストリーミング化、GUI/Web、別の入出力源は対象外。要求化時に親との整合を判断する。docs入口への採用は後続の文書採用時に扱い、必須のREADME更新とは分離する。
 
 ## Open Questions
 
