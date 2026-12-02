@@ -2,15 +2,15 @@
 gsd_state_version: "1.0"
 current_phase: 04
 current_phase_name: r-99801ac1 wordfreq --version
-status: executing
-stopped_at: "04-04-02 checkpoint:human-verify Gate:blocking-human; approval pending; 04-03/04-05 not executed"
-last_updated: "2026-12-02T04:55:32.385Z"
-state_head: ecc05ea73bcf3d3572d28d06f6aa61a29c704cfd
+status: Executing Phase 04; 04-04 complete, 04-03/04-05 not executed
+stopped_at: Completed 04-04-PLAN.md only; explicit human approval recorded; 04-03/04-05 not executed
+last_updated: "2026-12-02T05:33:21.759Z"
+state_head: 912481cc09c932eff15b2fb1e8e03da2b27246f9
 progress:
   total_phases: 1
   completed_phases: 0
   total_plans: 5
-  completed_plans: 2
+  completed_plans: 3
   percent: 0
 ---
 
@@ -23,8 +23,8 @@ See: .planning/PROJECT.md
 ## Current Position
 
 Phase: 04 (r-99801ac1 wordfreq --version) — EXECUTING
-Plan: 3 of 5
-Status: Ready to execute
+Plan: 3 of 5 (04-03 pending; 04-04 complete; 04-05 pending)
+Status: Executing Phase 04; 04-04 complete, 04-03/04-05 not executed
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -36,18 +36,19 @@ Progress: [░░░░░░░░░░] 0%
 |------|----------|-------|-------|
 | Phase 04 P01 | 397.805762s | 2 tasks | 4 files |
 | Phase 04 P02 | 386.679889s | 2 tasks | 2 files |
+| Phase 04 P04 | 166s | 2 tasks | 1 files |
 
 ## Session
 
-**Last session:** 2026-12-02T04:55:32.240Z
-**Stopped at:** 04-04-02 checkpoint:human-verify Gate:blocking-human; approval pending; 04-03/04-05 not executed
-**Resume file:** .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-VALIDATION.md
+**Last session:** 2026-12-02T05:33:21.738Z
+**Stopped at:** Completed 04-04-PLAN.md only; explicit human approval recorded; 04-03/04-05 not executed
+**Resume file:** None
 
 ## Decisions
 
 - [Phase 04]: 版取得は候補locateによる分類の後にfiles所有を検証し、取得失敗からソースへ戻さない。同一メタデータ所在のみ重複排除。
 - [Phase 04]: 版案内は静的epilogに置き、版actionを解析候補へ追加せず完全一致走査だけで選択する。既存GREENのargv契約はtest-onlyで固定。
+- [Phase 04]: setuptoolsの人間承認原応答を記録。承認は隔離build/installだけに限定し、SUS unknown-downloadsとA1/wheel未検証を維持。
 
 ### Blockers
-
-- 04-04-02: setuptools SUS unknown-downloads; human approval required before backend resolution/install; no human response recorded.
+None
