@@ -83,6 +83,93 @@ def test_excluded_count_isolation(set_type):
         assert result == saved
 
 
+@pytest.mark.parametrize("tokens,expected", [
+    ([], []),
+    (["", "a", "an", "cat"], ["an", "cat"]),
+    (["7", "12", "2026", "2026"], ["12", "2026", "2026"]),
+    (["cat", "an", "cat", "a", "an"], ["cat", "an", "cat", "an"]),
+    (["ß", "SS", "i\u0307", "e\u0301", "é"], ["SS", "i\u0307", "e\u0301"]),
+    (["A", "CAT", "__", "a_b"], ["CAT", "__", "a_b"]),
+])
+def test_short_filter_contract(tokens, expected):
+    from wordfreq.aggregator import filter_short_words
+
+    snapshot = tokens.copy()
+    result = filter_short_words(tokens)
+    assert iter(result) is result
+    assert list(result) == expected
+    assert list(result) == []
+    assert tokens == snapshot
+
+
+def test_short_filter_lazy_once():
+    from wordfreq.aggregator import filter_short_words
+
+    tokens = ["", "a", "an", "b", "cat", "cat", "7"]
+
+    class OnceShortIterable:
+        def __init__(self):
+            self.iterations = 0
+            self.yielded = []
+
+        def __iter__(self):
+            self.iterations += 1
+            assert self.iterations == 1, "short filtering must scan only once"
+            for token in tokens:
+                self.yielded.append(token)
+                yield token
+
+    source = OnceShortIterable()
+    result = filter_short_words(source)
+    assert iter(result) is result
+    assert source.yielded == []
+    assert source.iterations == 0
+    assert next(result) == "an"
+    assert source.yielded == ["", "a", "an"]
+    assert next(result) == "cat"
+    assert source.yielded == ["", "a", "an", "b", "cat"]
+    assert list(result) == ["cat"]
+    assert source.yielded == tokens
+    assert source.iterations == 1
+    assert list(result) == []
+    assert source.iterations == 1
+
+
+def test_short_filter_purity_and_isolation(monkeypatch, capsys):
+    import builtins
+    import io
+    from wordfreq.aggregator import filter_short_words
+
+    first = ["a", "CAT", "CAT", "an"]
+    second = ["7", "2026", "i\u0307", "ß"]
+    snapshots = (first.copy(), second.copy())
+    calls = []
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("short filtering must not perform I/O")
+
+    # Only the actual filter creation/consumption interval forbids I/O.
+    with monkeypatch.context() as patcher:
+        patcher.setattr(builtins, "open", forbidden)
+        patcher.setattr(io, "open", forbidden)
+        patcher.setattr(builtins, "input", forbidden)
+        patcher.setattr(builtins, "print", forbidden)
+        left = filter_short_words(first)
+        right = filter_short_words(second)
+        assert next(left) == "CAT"
+        assert next(right) == "2026"
+        assert next(left) == "CAT"
+        assert next(right) == "i\u0307"
+        assert list(left) == ["an"]
+        assert list(right) == []
+        assert list(filter_short_words(first)) == ["CAT", "CAT", "an"]
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "")
+    assert calls == []
+    assert (first, second) == snapshots
+
+
 def test_count_words_counts_an_iterator():
     assert importlib.util.find_spec("wordfreq.aggregator") is not None, "aggregation module is required"
     from wordfreq.aggregator import count_words

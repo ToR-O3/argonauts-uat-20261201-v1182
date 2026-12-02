@@ -28,6 +28,563 @@ def run_cli_bytes(*args, cwd=ROOT, env=None):
     )
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_short_input_failure_tracer(tmp_path, output_format):
+    path = tmp_path / "invalid.txt"
+    data = b"hello\xff"
+    path.write_bytes(data)
+    result = run_cli_bytes(path, "--exclude-short", "--format", output_format)
+    assert result.returncode == 1
+    assert result.stdout == b""
+    assert os.fsencode(path) in result.stderr
+    assert b"decode" in result.stderr
+    assert b"Traceback" not in result.stderr
+    assert len(result.stderr.splitlines()) == 1
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("case", [
+    "no-file", "extra-file", "top-zero", "top-negative", "top-text", "format-xml",
+    "short-value", "short-two-files", "missing-top-zero",
+    "filename2-success", "filename2-missing", "filename2-permission-real",
+    "filename2-permission-injected", "filename2-decode",
+    "input-missing", "input-permission-real", "input-permission-injected", "input-decode",
+    "exclude-missing", "exclude-permission-real", "exclude-permission-injected",
+    "exclude-decode", "success-order",
+])
+def test_short_argument_and_input_matrix(tmp_path, monkeypatch, capsysbinary,
+                                         output_format, case):
+    import builtins
+    from wordfreq import __main__ as cli, sources
+
+    filename = "2" if case.startswith("filename2-") or case == "short-two-files" else "input.txt"
+    path, exclusion = tmp_path / filename, tmp_path / "exclude.txt"
+    input_data, exclusion_data = b"a 7 12 2026", b"12\n"
+    path.write_bytes(input_data)
+    exclusion.write_bytes(exclusion_data)
+    argument_error = case in {
+        "no-file", "extra-file", "top-zero", "top-negative", "top-text", "format-xml",
+        "short-value", "short-two-files", "missing-top-zero",
+    }
+    uses_exclusion = argument_error or case.startswith("exclude-") or case == "success-order"
+    options = ["--exclude", str(exclusion)] if uses_exclusion else []
+    args = ["--exclude-short", filename, "--format", output_format, *options]
+    reason = b""
+    if argument_error:
+        reason = {
+            "no-file": b"filename", "extra-file": b"unrecognized arguments",
+            "top-zero": b"--top must be >= 1", "top-negative": b"--top must be >= 1",
+            "top-text": b"invalid int value", "format-xml": b"invalid choice",
+            "short-value": b"ignored explicit argument", "short-two-files": b"unrecognized arguments",
+            "missing-top-zero": b"--top must be >= 1",
+        }[case]
+        if case == "no-file":
+            args.remove(filename)
+        elif case in ("extra-file", "short-two-files"):
+            args.append("file.txt")
+        elif case == "short-value":
+            args[0] = "--exclude-short=2"
+        elif case == "format-xml":
+            args[args.index(output_format)] = "xml"
+        else:
+            args.extend(["--top", {"top-zero": "0", "top-negative": "-1",
+                                         "top-text": "abc", "missing-top-zero": "0"}[case]])
+        if case == "missing-top-zero":
+            args[1] = "missing.txt"
+    target = exclusion if case.startswith("exclude-") else path
+    if case.endswith("-missing"):
+        target.unlink()
+        reason = b"No such file"
+    elif case.endswith("-decode"):
+        if target == path:
+            input_data = b"hello\xff"
+        else:
+            exclusion_data = b"\xff"
+        target.write_bytes(b"hello\xff" if target == path else b"\xff")
+        reason = b"decode"
+    elif case.endswith("-permission-real"):
+        target.chmod(0)
+        reason = b"Permission denied"
+    elif case.endswith("-permission-injected"):
+        reason = b"injected permission denied"
+    success = case in ("filename2-success", "success-order")
+    expected_code = 0 if success else 2 if argument_error or case.startswith("exclude-") else 1
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    calls, forbidden_calls = [], []
+    original_input, original_exclusion = cli.FileSource.read_text, cli.ExclusionFileSource.read_text
+    original_stat, original_os_open, original_open = sources.os.stat, sources.os.open, builtins.open
+    targets = {filename, str(path), str(exclusion), "missing.txt", "file.txt", "2"}
+
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError("argument/acquisition failure must stop before forbidden boundary")
+
+    def guarded_stat(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) in targets:
+            return forbidden(name, *args, **kwargs)
+        return original_stat(name, *args, **kwargs)
+
+    def guarded_open(name: str, *args, **kwargs):
+        if os.fspath(name) in targets:
+            return forbidden(name, *args, **kwargs)
+        return original_os_open(name, *args, **kwargs)
+
+    def guarded_text_open(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) in targets:
+            return forbidden(name, *args, **kwargs)
+        return original_open(name, *args, **kwargs)
+
+    def denied_open(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) in (filename, str(target)):
+            raise PermissionError("injected permission denied")
+        return original_open(name, *args, **kwargs)
+
+    def denied_os_open(name, *args, **kwargs):
+        if os.fspath(name) == str(target):
+            raise PermissionError("injected permission denied")
+        return original_os_open(name, *args, **kwargs)
+
+    def read_exclusion(source):
+        assert calls == []
+        calls.append("exclude")
+        return original_exclusion(source)
+
+    def read_input(source):
+        assert calls == (["exclude"] if uses_exclusion else [])
+        calls.append("input")
+        return original_input(source)
+
+    def assert_result(code, stdout, stderr):
+        assert code == expected_code
+        if success:
+            expected = (b"1\t2026\n" if uses_exclusion else b"1\t12\n1\t2026\n")
+            if output_format == "json":
+                expected = (b'[{"word": "2026", "count": 1}]\n' if uses_exclusion else
+                            b'[{"word": "12", "count": 1}, {"word": "2026", "count": 1}]\n')
+            assert (stdout, stderr) == (expected, b"")
+        else:
+            assert stdout == b""
+            assert reason in stderr
+            assert b"Traceback" not in stderr
+            if argument_error:
+                assert b"wordfreq: error:" in stderr
+                assert b"exclusion file:" not in stderr
+            else:
+                assert os.fsencode(str(exclusion) if case.startswith("exclude-") else filename) in stderr
+                assert (b"exclusion file:" in stderr) == case.startswith("exclude-")
+
+    try:
+        if case.endswith("-permission-real") and os.access(target, os.R_OK):
+            pytest.skip("current user bypasses chmod denial; separate injected permission control is mandatory")
+        if case.endswith("-permission-injected"):
+            code = '''
+import builtins, os, sys
+from wordfreq import sources, __main__ as cli
+original_open, original_os_open = builtins.open, os.open
+target = sys.argv[1]
+def denied_open(name, *args, **kwargs):
+    if not isinstance(name, int) and os.fspath(name) == target:
+        raise PermissionError("injected permission denied")
+    return original_open(name, *args, **kwargs)
+def denied_os_open(name, *args, **kwargs):
+    if os.fspath(name) == target:
+        raise PermissionError("injected permission denied")
+    return original_os_open(name, *args, **kwargs)
+sources.open, sources.os.open = denied_open, denied_os_open
+cli.main(sys.argv[2:])
+'''
+            selected = str(exclusion) if case.startswith("exclude-") else filename
+            result = subprocess.run([sys.executable, "-c", code, selected, *args], cwd=tmp_path,
+                                    env=env, capture_output=True, timeout=10)
+        else:
+            result = run_cli_bytes(*args, cwd=tmp_path, env=env)
+        assert_result(result.returncode, result.stdout, result.stderr)
+        with monkeypatch.context() as patcher:
+            patcher.chdir(tmp_path)
+            patcher.setattr(cli.FileSource, "read_text", forbidden if argument_error or
+                            case.startswith("exclude-") else read_input)
+            patcher.setattr(cli.ExclusionFileSource, "read_text",
+                            forbidden if argument_error else read_exclusion)
+            if argument_error:
+                patcher.setattr(sources.os, "stat", guarded_stat)
+                patcher.setattr(sources.os, "open", guarded_open)
+                patcher.setattr(sources, "open", guarded_text_open, raising=False)
+            elif case.endswith("-permission-injected"):
+                patcher.setattr(sources, "open", denied_open, raising=False)
+                patcher.setattr(sources.os, "open", denied_os_open)
+            if not success:
+                for name in ("iter_tokens", "filter_short_words", "count_words", "top_words",
+                             "format_text", "format_json"):
+                    patcher.setattr(cli, name, forbidden)
+                if argument_error or case.startswith("exclude-"):
+                    patcher.setattr(cli, "iter_exclusion_words", forbidden)
+            with pytest.raises(SystemExit) as caught:
+                cli.main(args)
+        captured = capsysbinary.readouterr()
+        assert_result(caught.value.code, captured.out, captured.err)
+        assert (caught.value.code, captured.out, captured.err) == (
+            result.returncode, result.stdout, result.stderr)
+        assert calls == ([] if argument_error else ["exclude"] if case.startswith("exclude-")
+                         else ["exclude", "input"] if uses_exclusion else ["input"])
+        assert forbidden_calls == []
+    finally:
+        if case.endswith("-permission-real"):
+            target.chmod(0o600)
+    if path.exists():
+        assert path.read_bytes() == input_data
+    if exclusion.exists():
+        assert exclusion.read_bytes() == exclusion_data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("case", [
+    "help-long", "help-short", "help-missing", "help-top-zero",
+    "help-top-text", "help-format-xml", "help-short-value",
+    "exact-file", "file-missing-value", "ambiguous-ex", "ambiguous-ex-file",
+    "ambiguous-e", "ambiguous-exc", "ambiguous-excl", "ambiguous-exclu", "ambiguous-exclud",
+    "full-short", "unique-short", "combined", "old-prefixes", "consecutive-main",
+])
+def test_short_help_and_alias_contract(tmp_path, monkeypatch, capsysbinary, output_format, case):
+    import builtins
+    from wordfreq import __main__ as cli, sources
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    input_data, exclusion_data = b"a a bb bb cc 7 2026", b"BB\n"
+    path.write_bytes(input_data)
+    exclusion.write_bytes(exclusion_data)
+    help_args = {
+        "help-long": ["--help"], "help-short": ["-h"],
+        "help-missing": ["missing.txt", "--exclude-short", "--help"],
+        "help-top-zero": ["missing.txt", "--exclude-short", "--top", "0", "--help"],
+        "help-top-text": ["missing.txt", "--exclude-short", "--top", "abc", "--help"],
+        "help-format-xml": ["missing.txt", "--exclude-short", "--format", "xml", "--help"],
+        "help-short-value": ["missing.txt", "--exclude-short=2", "--help"],
+    }
+    alias_options = {
+        "exact-file": ["--exclude", str(exclusion)], "file-missing-value": ["--exclude"],
+        "ambiguous-ex": ["--ex"], "ambiguous-ex-file": ["--ex", str(exclusion)],
+        "ambiguous-e": ["--e"], "ambiguous-exc": ["--exc"], "ambiguous-excl": ["--excl"],
+        "ambiguous-exclu": ["--exclu"], "ambiguous-exclud": ["--exclud"],
+        "full-short": ["--exclude-short"], "unique-short": ["--exclude-s"],
+        "combined": ["--exclude-short", "--exclude", str(exclusion)],
+        "old-prefixes": ["--exclude-s", "--to", "1", "--fo", output_format],
+        "consecutive-main": [],
+    }
+    args = help_args[case] if case in help_args else [
+        str(path), "--format", output_format, *alias_options[case]]
+    help_success = case in ("help-long", "help-short", "help-missing", "help-top-zero")
+    parse_failure = case in ("help-top-text", "help-format-xml", "help-short-value",
+                             "file-missing-value") or case.startswith("ambiguous-")
+    no_acquisition = help_success or parse_failure
+    calls = []
+    original_stat, original_os_open, original_open = sources.os.stat, sources.os.open, builtins.open
+    targets = {str(path), str(exclusion), "missing.txt", ""}
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("help/invalid arguments must not resolve version or acquire files/pipeline")
+
+    def guarded_stat(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) in targets:
+            return forbidden(name, *args, **kwargs)
+        return original_stat(name, *args, **kwargs)
+
+    def guarded_open(name: str, *args, **kwargs):
+        if os.fspath(name) in targets:
+            return forbidden(name, *args, **kwargs)
+        return original_os_open(name, *args, **kwargs)
+
+    def guarded_text_open(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) in targets:
+            return forbidden(name, *args, **kwargs)
+        return original_open(name, *args, **kwargs)
+
+    def expected_output(words):
+        return ("".join(f"{count}\t{word}\n" for word, count in words).encode()
+                if output_format == "text" else
+                (json.dumps([{"word": word, "count": count} for word, count in words]) + "\n").encode())
+
+    def assert_result(code, stdout, stderr):
+        if help_success:
+            assert (code, stderr) == (0, b"")
+            text = " ".join(stdout.decode().split())
+            for phrase in ("--exclude-short", "optionally exclude words", "shorter than 2 Unicode code points after normalization",
+                           "same length condition to numbers"):
+                assert phrase in text
+            for existing in ("filename", "--top", "--format", "--exclude FILE", "--version"):
+                assert existing in text
+        elif parse_failure:
+            assert (code, stdout) == (2, b"")
+            assert b"wordfreq: error:" in stderr
+            assert b"Traceback" not in stderr
+            reason = (b"ambiguous option:" if case.startswith("ambiguous-") else
+                      b"--exclude: expected one argument" if case == "file-missing-value" else
+                      b"invalid int value" if case == "help-top-text" else
+                      b"invalid choice" if case == "help-format-xml" else b"ignored explicit argument")
+            assert reason in stderr
+        else:
+            words = ([("a", 2), ("2026", 1), ("7", 1), ("cc", 1)] if case == "exact-file" else
+                     [("2026", 1), ("cc", 1)] if case == "combined" else
+                     [("bb", 2)] if case == "old-prefixes" else
+                     [("bb", 2), ("2026", 1), ("cc", 1)])
+            assert (code, stdout, stderr) == (0, expected_output(words), b"")
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(cli, "resolve_version", forbidden)
+        assert cli.build_parser().allow_abbrev is True
+        if no_acquisition:
+            for source in (cli.FileSource, cli.ExclusionFileSource):
+                patcher.setattr(source, "read_text", forbidden)
+            patcher.setattr(sources.os, "stat", guarded_stat)
+            patcher.setattr(sources.os, "open", guarded_open)
+            patcher.setattr(sources, "open", guarded_text_open, raising=False)
+            for name in ("iter_exclusion_words", "iter_tokens", "filter_short_words", "count_words",
+                         "top_words", "format_text", "format_json"):
+                patcher.setattr(cli, name, forbidden)
+        if case == "consecutive-main":
+            # Same imported module, alternating modes: a previous switch cannot leak.
+            for enabled in (False, True, False, True, False):
+                argv = [str(path), "--format", output_format, *(["--exclude-short"] if enabled else [])]
+                result = run_cli_bytes(*argv)
+                with pytest.raises(SystemExit) as caught:
+                    cli.main(argv)
+                captured = capsysbinary.readouterr()
+                words = ([("bb", 2), ("2026", 1), ("cc", 1)] if enabled else
+                         [("a", 2), ("bb", 2), ("2026", 1), ("7", 1), ("cc", 1)])
+                assert (result.returncode, result.stdout, result.stderr) == (0, expected_output(words), b"")
+                assert (caught.value.code, captured.out, captured.err) == (0, expected_output(words), b"")
+        else:
+            result = run_cli_bytes(*args)
+            assert_result(result.returncode, result.stdout, result.stderr)
+            with pytest.raises(SystemExit) as caught:
+                cli.main(args)
+            captured = capsysbinary.readouterr()
+            assert_result(caught.value.code, captured.out, captured.err)
+            assert (caught.value.code, captured.out, captured.err) == (
+                result.returncode, result.stdout, result.stderr)
+    assert calls == []
+    assert path.read_bytes() == input_data
+    assert exclusion.read_bytes() == exclusion_data
+
+
+@pytest.mark.parametrize("case", ["short", "short-value", "ambiguous", "file", "file-shortage", "combined"])
+@pytest.mark.parametrize("version_first", [True, False])
+def test_short_version_compatibility(tmp_path, monkeypatch, capsysbinary, case, version_first):
+    from wordfreq import __main__ as cli
+
+    companion = {
+        "short": ["missing.txt", "--exclude-short"],
+        "short-value": ["missing.txt", "--exclude-short=2"],
+        "ambiguous": ["missing.txt", "--ex"],
+        "file": ["missing.txt", "--exclude", "missing-exclusion.txt", "--exclude-short"],
+        "file-shortage": ["missing.txt", "--exclude-short", "--exclude"],
+        "combined": ["--exclude-short", "--exclude", "missing-exclusion.txt", "--top", "abc", "--help"],
+    }[case]
+    args = ["--version", *companion] if version_first else [*companion, "--version"]
+    result = run_cli_bytes(*args)
+    calls, versions = [], []
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("exact version must precede parser/sources/short filtering/pipeline")
+
+    def resolve():
+        versions.append(True)
+        return "0.1.0"
+
+    with monkeypatch.context() as patcher:
+        for source in (cli.FileSource, cli.ExclusionFileSource):
+            patcher.setattr(source, "read_text", forbidden)
+        for name in ("build_parser", "FileSource", "ExclusionFileSource", "iter_exclusion_words",
+                     "iter_tokens", "filter_short_words", "count_words", "top_words", "format_text", "format_json"):
+            patcher.setattr(cli, name, forbidden)
+        patcher.setattr(cli, "resolve_version", resolve)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"wordfreq 0.1.0\n", b"")
+    assert (caught.value.code, captured.out, captured.err) == (0, b"wordfreq 0.1.0\n", b"")
+    assert calls == []
+    assert versions == [True]
+
+    # After the first terminator --version is a filename, never a version action.
+    path = tmp_path / "--version"
+    data = b"a bb 2026"
+    path.write_bytes(data)
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    with monkeypatch.context() as patcher:
+        patcher.chdir(tmp_path)
+        patcher.setattr(cli, "resolve_version", forbidden)
+        for suffix, code in ((["--version"], 0), (["--", "--version"], 2)):
+            argv = ["--exclude-short", "--", *suffix]
+            result = run_cli_bytes(*argv, cwd=tmp_path, env=env)
+            with pytest.raises(SystemExit) as caught:
+                cli.main(argv)
+            captured = capsysbinary.readouterr()
+            assert result.returncode == caught.value.code == code
+            assert (captured.out, captured.err) == (result.stdout, result.stderr)
+            if code == 0:
+                assert (result.stdout, result.stderr) == (b"1\t2026\n1\tbb\n", b"")
+            else:
+                assert result.stdout == b""
+                assert b"unrecognized arguments" in result.stderr
+                assert b"Traceback" not in result.stderr
+    assert calls == []
+    assert versions == [True]
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format,use_exclusion,expected", [
+    ("text", False, b"2\t2026\n2\tcat\n1\tan\n"),
+    ("json", False,
+     b'[{"word": "2026", "count": 2}, {"word": "cat", "count": 2}, '
+     b'{"word": "an", "count": 1}]\n'),
+    ("text", True, b"2\t2026\n1\tan\n"),
+    ("json", True, b'[{"word": "2026", "count": 2}, {"word": "an", "count": 1}]\n'),
+])
+def test_short_tracer_outputs(tmp_path, output_format, use_exclusion, expected):
+    path = tmp_path / "input.txt"
+    exclusion = tmp_path / "exclude.txt"
+    path.write_bytes(b"a I an cat cat 7 2026 2026")
+    exclusion.write_bytes(b"CAT\n")
+    options = ["--exclude", exclusion] if use_exclusion else []
+    result = run_cli_bytes(path, "--exclude-short", "--format", output_format, *options)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == b"a I an cat cat 7 2026 2026"
+    assert exclusion.read_bytes() == b"CAT\n"
+
+
+def test_short_unicode_json_tracer(tmp_path):
+    path = tmp_path / "input.txt"
+    data = "\u0130 I".encode("utf-8")
+    path.write_bytes(data)
+    result = run_cli_bytes(path, "--exclude-short", "--format", "json")
+    # Preserve both code points added by casefold; do not re-extract plain i.
+    expected = b'[{"word": "i\\u0307", "count": 1}]\n'
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("text,enabled,text_bytes,json_bytes", [
+    pytest.param("ß ﬁ SS FI", True, b"2\tfi\n2\tss\n",
+                 b'[{"word": "fi", "count": 2}, {"word": "ss", "count": 2}]\n',
+                 id="casefold-expansion"),
+    pytest.param("\u0130 I", True, b"1\ti\xcc\x87\n",
+                 b'[{"word": "i\\u0307", "count": 1}]\n', id="combining-dot"),
+    pytest.param("é e\u0301", True, b"", b"[]\n", id="accent-boundary"),
+    pytest.param("cafe\u0301s cafés", True, "1\tcafe\n1\tcafés\n".encode("utf-8"),
+                 b'[{"word": "cafe", "count": 1}, {"word": "caf\\u00e9s", "count": 1}]\n',
+                 id="interior-accent"),
+    pytest.param("猫、犬 あ", True, b"", b"[]\n", id="single-cjk"),
+    pytest.param("_ __ a_b", True, b"1\t__\n1\ta_b\n",
+                 b'[{"word": "__", "count": 1}, {"word": "a_b", "count": 1}]\n',
+                 id="underscores"),
+    pytest.param("7 12 2026 2026 ２０２６ ١٢ ²", True,
+                 "2\t2026\n1\t12\n1\t١٢\n1\t２０２６\n".encode("utf-8"),
+                 b'[{"word": "2026", "count": 2}, {"word": "12", "count": 1}, '
+                 b'{"word": "\\u0661\\u0662", "count": 1}, '
+                 b'{"word": "\\uff12\\uff10\\uff12\\uff16", "count": 1}]\n',
+                 id="numeric-scripts"),
+    pytest.param("2026年 covid19 1_000 1,000 3.14", True,
+                 "1\t000\n1\t14\n1\t1_000\n1\t2026年\n1\tcovid19\n".encode("utf-8"),
+                 b'[{"word": "000", "count": 1}, {"word": "14", "count": 1}, '
+                 b'{"word": "1_000", "count": 1}, {"word": "2026\\u5e74", "count": 1}, '
+                 b'{"word": "covid19", "count": 1}]\n', id="numeric-fragments"),
+    pytest.param("7 ² 2026", False, "1\t2026\n1\t7\n1\t²\n".encode("utf-8"),
+                 b'[{"word": "2026", "count": 1}, {"word": "7", "count": 1}, '
+                 b'{"word": "\\u00b2", "count": 1}]\n', id="numeric-omitted"),
+])
+def test_short_unicode_numeric_matrix(tmp_path, output_format, text, enabled,
+                                      text_bytes, json_bytes):
+    path = tmp_path / "input.txt"
+    data = text.encode("utf-8")
+    path.write_bytes(data)
+    options = ["--exclude-short"] if enabled else []
+    result = run_cli_bytes(path, *options, "--format", output_format)
+    # Fixed independent bytes include counts, order, spelling and serialization.
+    expected = text_bytes if output_format == "text" else json_bytes
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("data,options,expected", [
+    pytest.param(b"bb aa 12", [], b"1\t12\n1\taa\n1\tbb\n", id="default-text"),
+    pytest.param(b"bb aa 12", ["--format", "text"], b"1\t12\n1\taa\n1\tbb\n",
+                 id="explicit-text"),
+    pytest.param(b"bb aa 12", ["--format", "json"],
+                 b'[{"word": "12", "count": 1}, {"word": "aa", "count": 1}, '
+                 b'{"word": "bb", "count": 1}]\n', id="ordered-json"),
+    pytest.param("２０２６ 2026年".encode("utf-8"), ["--format", "json"],
+                 b'[{"word": "2026\\u5e74", "count": 1}, '
+                 b'{"word": "\\uff12\\uff10\\uff12\\uff16", "count": 1}]\n',
+                 id="non-ascii-json"),
+    pytest.param(b"", ["--format", "text"], b"", id="empty-text"),
+    pytest.param(b"", ["--format", "json"], b"[]\n", id="empty-json"),
+    pytest.param(b",.! ;\t\n", ["--format", "text"], b"", id="separators-text"),
+    pytest.param(b",.! ;\t\n", ["--format", "json"], b"[]\n", id="separators-json"),
+    pytest.param(b"a 7", ["--format", "text"], b"", id="all-short-text"),
+    pytest.param(b"a 7", ["--format", "json"], b"[]\n", id="all-short-json"),
+])
+def test_short_output_bytes_matrix(tmp_path, data, options, expected):
+    path = tmp_path / "input.txt"
+    path.write_bytes(data)
+    result = run_cli_bytes(path, "--exclude-short", *options)
+    # Compare the entire stream, including JSON spaces, ASCII escapes and LF.
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("repetitions", [0, 1, 2], ids=["omitted", "once", "repeated"])
+@pytest.mark.parametrize("use_exclusion", [False, True], ids=["no-file", "file"])
+@pytest.mark.parametrize("case", ["boundary", "top-two", "default-ten"])
+def test_short_option_and_top_contract(tmp_path, output_format, repetitions, use_exclusion, case):
+    path = tmp_path / "input.txt"
+    exclusion = tmp_path / "exclude.txt"
+    if case == "boundary":
+        data, excluded_data = b"a I an cat cat", b"CAT\n"
+        pairs = ([("an", 1)] if use_exclusion else [("cat", 2), ("an", 1)])
+        if not repetitions:
+            pairs = ([("a", 1), ("an", 1), ("i", 1)] if use_exclusion else
+                     [("cat", 2), ("a", 1), ("an", 1), ("i", 1)])
+        extra = []
+    elif case == "top-two":
+        data, excluded_data = b"a a a bb bb cc", b"BB\n"
+        pairs = ([("cc", 1)] if use_exclusion else [("bb", 2), ("cc", 1)])
+        if not repetitions:
+            pairs = ([("a", 3), ("cc", 1)] if use_exclusion else [("a", 3), ("bb", 2)])
+        extra = ["--top", "2"]
+    else:
+        data = b"a a a a aa bb cc dd ee ff gg hh ii jj kk ll"
+        excluded_data = b"AA\n"
+        # Eleven/twelve eligible words prove the actual default limit of ten;
+        # the frequent one-character word must not take a slot when enabled.
+        eligible = (["bb", "cc", "dd", "ee", "ff", "gg", "hh", "ii", "jj", "kk", "ll"]
+                    if use_exclusion else
+                    ["aa", "bb", "cc", "dd", "ee", "ff", "gg", "hh", "ii", "jj", "kk", "ll"])
+        pairs = ([(word, 1) for word in eligible[:10]] if repetitions else
+                 [("a", 4), *[(word, 1) for word in eligible[:9]]])
+        extra = []
+    path.write_bytes(data)
+    exclusion.write_bytes(excluded_data)
+    options = ["--exclude-short"] * repetitions
+    if use_exclusion:
+        options.extend(["--exclude", exclusion])
+    # Omit --format for text to exercise the real default, including default ten.
+    if output_format == "json":
+        options.extend(["--format", "json"])
+    result = run_cli_bytes(path, *options, *extra)
+    expected = ("".join(f"{count}\t{word}\n" for word, count in pairs) if output_format == "text"
+                else json.dumps([{"word": word, "count": count} for word, count in pairs]) + "\n")
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected.encode(), b"")
+    assert path.read_bytes() == data
+    assert exclusion.read_bytes() == excluded_data
+
+
 @pytest.mark.parametrize("data", [b"\xef", b"\xef\xbb"])
 @pytest.mark.parametrize("output_format", ["text", "json"])
 def test_exclude_incomplete_bom_is_decode_error(tmp_path, data, output_format):

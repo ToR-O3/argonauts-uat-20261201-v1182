@@ -1,7 +1,14 @@
 """Pure frequency counting, independent of input and output."""
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from typing import AbstractSet
+
+
+def filter_short_words(tokens: Iterable[str]) -> Iterator[str]:
+    """Yield normalized tokens of at least two code points, unchanged."""
+    for token in tokens:
+        if len(token) >= 2:
+            yield token
 
 
 def count_words(

@@ -12,12 +12,17 @@
       "number": "5",
       "name": "r-f410a419 wordfreq に --exclude FILE の選択肢を足す。FILE には集計から外す単語を1行に1語で書く（空行と # で始まる行は読み飛ばす）。大文字と小文字は区別しない（今の集計と同じく小文字にそろえて比べる）。FILE が無",
       "status": "in_progress"
+    },
+    {
+      "number": "6",
+      "name": "r-6d12270f wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。",
+      "status": "in_progress"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
-    "label": "Advance to the next step",
-    "reason": "Phase 2 of 2 · 0% · executing"
+    "label": "Advance to the next step (verify)",
+    "reason": "Phase 3 of 3 · 0% · ready to verify"
   },
-  "updated_at": "2026-12-02T14:50:20.808Z"
+  "updated_at": "2026-12-02T18:22:00.583Z"
 }
