@@ -234,6 +234,110 @@ def test_explicit_empty_argv_does_not_reuse_sys_version(monkeypatch, capsys):
     assert caught.value.code == 2
 
 
+@pytest.mark.parametrize("option", ["--help", "-h"])
+def test_help_documents_version_and_existing_options(option):
+    result = run_cli_bytes(option)
+    assert result.stderr == b""
+    assert result.returncode == 0
+    help_text = result.stdout.decode("utf-8").lower()
+    for name in ["filename", "--top", "--format", "--version"]:
+        assert name in help_text
+    version_description = help_text[help_text.rfind("--version"):]
+    assert "version" in version_description
+    assert "exit" in version_description
+    assert "show" in version_description or "display" in version_description
+
+
+def test_build_parser_does_not_acquire_version(monkeypatch):
+    from wordfreq import __main__ as cli
+
+    def forbidden():
+        raise AssertionError("parser construction must not acquire version")
+
+    monkeypatch.setattr(cli, "resolve_version", forbidden)
+    parser = cli.build_parser()
+    assert "--version" in parser.format_help()
+    assert parser.allow_abbrev is True
+
+
+@pytest.mark.parametrize("args,expected", [
+    (["--help"], None), (["-h"], None),
+    ([], "2\tapple\n1\tbee\n"),
+    (["--format", "json"], '[{"word": "apple", "count": 2}, {"word": "bee", "count": 1}]\n'),
+])
+def test_help_and_normal_pipeline_do_not_acquire_version(tmp_path, monkeypatch,
+                                                         capsys, args, expected):
+    from wordfreq import __main__ as cli
+
+    path = tmp_path / "input.txt"
+    path.write_text("apple apple bee", encoding="utf-8")
+    calls = []
+
+    def forbidden():
+        calls.append(True)
+        raise AssertionError("non-version path must not acquire version")
+
+    monkeypatch.setattr(cli, "resolve_version", forbidden)
+    argv = args if expected is None else [str(path), *args]
+    with pytest.raises(SystemExit) as caught:
+        cli.main(argv)
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert caught.value.code == 0
+    assert calls == []
+    if expected is None:
+        assert "--version" in captured.out
+        assert "filename" in captured.out
+    elif args:
+        assert json.loads(captured.out) == json.loads(expected)
+    else:
+        assert captured.out == expected
+
+
+@pytest.mark.parametrize("args", [["--help"], ["-h"], [], ["--format", "json"]])
+@pytest.mark.parametrize("definition", [None, b"[project"])
+def test_help_and_normal_pipeline_ignore_invalid_source_version(tmp_path, args, definition):
+    root = tmp_path / "source"
+    shutil.copytree(ROOT / "wordfreq", root / "wordfreq",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    if definition is not None:
+        (root / "pyproject.toml").write_bytes(definition)
+    path = root / "input.txt"
+    path.write_text("apple apple bee", encoding="utf-8")
+    help_requested = args in (["--help"], ["-h"])
+    argv = args if help_requested else [str(path), *args]
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    result = run_cli_bytes(*argv, cwd=root, env=env)
+    assert result.stderr == b""
+    assert result.returncode == 0
+    if help_requested:
+        assert b"--version" in result.stdout
+        assert b"filename" in result.stdout
+    elif args:
+        assert json.loads(result.stdout) == [{"word": "apple", "count": 2},
+                                             {"word": "bee", "count": 1}]
+    else:
+        assert result.stdout == b"2\tapple\n1\tbee\n"
+    assert path.read_text(encoding="utf-8") == "apple apple bee"
+    if definition is not None:
+        assert (root / "pyproject.toml").read_bytes() == definition
+
+
+@pytest.mark.parametrize("top_option", ["--t", "--to", "--top"])
+@pytest.mark.parametrize("format_option", ["--f", "--fo", "--for", "--form", "--forma", "--format"])
+def test_old_unique_abbreviations_match_complete_options(tmp_path, top_option, format_option):
+    path = tmp_path / "input.txt"
+    path.write_text("zoo apple apple bee", encoding="utf-8")
+    result = run_cli_bytes(path, top_option, "2", format_option, "json")
+    complete = run_cli_bytes(path, "--top", "2", "--format", "json")
+    assert result.stdout == complete.stdout
+    assert result.stderr == complete.stderr == b""
+    assert result.returncode == complete.returncode == 0
+    assert json.loads(result.stdout) == [{"word": "apple", "count": 2},
+                                       {"word": "bee", "count": 1}]
+
+
 def test_default_text_normalizes_sorts_and_limits_to_ten(tmp_path):
     path = tmp_path / "input.txt"
     path.write_text("Zoo APPLE apple zoo Hello hello HELLO one, two. one b c d e f g h", encoding="utf-8")
