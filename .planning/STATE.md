@@ -1,16 +1,16 @@
 ---
 gsd_state_version: "1.0"
 current_phase: 06
-current_phase_name: r-6d12270f wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。
-status: ready_to_execute
-stopped_at: Phase06 planning complete; plan checker passed; implementation not started; historical human flags retained
-last_updated: "2026-12-02T17:40:46.416Z"
-state_head: b65badd338160af99d4ea083be37c4afe9e1e47f
+current_phase_name: r-6d12270f-wordfreq-2026
+status: executing
+stopped_at: Completed 06-01-PLAN.md only; 657 tests passed; Phase04/05 human flags and Phase06 A1/edge/prohibition flags retained; no further execution
+last_updated: "2026-12-02T17:59:40.371Z"
+state_head: 359ee50bf7e5699f3b96d85a0a6b6950fafd67eb
 progress:
   total_phases: 3
   completed_phases: 0
   total_plans: 14
-  completed_plans: 11
+  completed_plans: 12
   percent: 0
 ---
 
@@ -22,11 +22,13 @@ See: .planning/PROJECT.md
 
 ## Current Position
 
-Phase: 06 (r-6d12270f wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。) — READY TO EXECUTE
-Plan: 0 of 3
-Status: Phase06 planning complete; independent plan checker passed; implementation not started and not authorized by this planning result
+Phase: 06 (r-6d12270f-wordfreq-2026) — EXECUTING
+Plan: 2 of 3
+Status: Ready to execute
 
-Phase06: 3 plans / 6 tasks / 3 waves. REQ-06/07 covered. G2回答により既存--exclude FILEを優先し、短語aliasとしての--exclude/--ex期待だけを置換。独立checkerの2警告を修正し、iteration 2でBLOCKER/WARNING 0。計画のみで停止し、実装・受容・公開へ進まない。PRD A1、edge未分類2件、prohibition未検証2件、Phase04/05の人間確認待ちは保持。
+計画時の履歴（以下の「計画のみ」は当時の停止記録）: Phase06: 3 plans / 6 tasks / 3 waves. REQ-06/07 covered. G2回答により既存--exclude FILEを優先し、短語aliasとしての--exclude/--ex期待だけを置換。独立checkerの2警告を修正し、iteration 2でBLOCKER/WARNING 0。計画のみで停止し、実装・受容・公開へ進まない。PRD A1、edge未分類2件、prohibition未検証2件、Phase04/05の人間確認待ちは保持。
+
+現在: 06-01だけ2/2 tasks完了。tracer実RED4件→GREEN4件、追加48ケース、Full657件合格（skipなし）。SUMMARY commit済み。06-02/03・独立phase検証・次工程は未実行で停止。REQ-06/07はPendingを維持し、PRD A1・E-06-01/02・P-06-01/02とPhase04/05のhuman_neededは未受容のまま。
 
 以下はPhase05の履歴であり、Phase06の実装実績ではない。
 
@@ -54,11 +56,12 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 05 P02 | 281s | 2 tasks | 4 files |
 | Phase 05 P03 | 366.296s | 2 tasks | 2 files |
 | Phase 05 P04 | 335.049s | 2 tasks | 1 files |
+| Phase 06 P01 | 476.177064s | 2 tasks | 4 files |
 
 ## Session
 
-**Last session:** 2026-12-02T15:00:25Z
-**Stopped at:** Phase06 planning complete; plan checker passed; implementation not started; historical human flags retained
+**Last session:** 2026-12-02T17:58:33.649Z
+**Stopped at:** Completed 06-01-PLAN.md only; 657 tests passed; Phase04/05 human flags and Phase06 A1/edge/prohibition flags retained; no further execution
 **Resume file:** None
 
 ## Decisions
@@ -71,6 +74,7 @@ Progress: [░░░░░░░░░░] 0%
 - [Phase 04]: 04-06完了: 承認済みD-07追補の限定分類でsource build前後01.02.003/wheel1.2.3と133試験合格。旧未実装修正記述は履歴、04-07と独立phase再検証・4人間flagは未完了。
 - [Phase 04]: 04-07完了: 混在破損15種と正常/順序/重複4対照は初回GREENのtest-only。全389件合格。旧未実施記述は履歴、独立phase再検証・4人間flagは未完了。
 - [Phase 05]: 05-02: 82 additional exclusion boundary tests passed on the existing tracer; keep test-only characterization without fabricated RED or production mutation.
+- [Phase 06]: 06-01: 固定len>=2の純粋遅延選別をCLIのみで条件接続し、excluded第二引数を維持。task2は初回GREENのtest-only characterization、偽REDなし。A1と未分類・禁止事項・既存人間待ちは受容と分離する。
 
 ### Blockers
 
