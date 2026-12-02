@@ -11,6 +11,8 @@ from zipfile import ZipFile
 
 import pytest
 
+from test_versioning import INVALID_SOURCE
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -194,6 +196,60 @@ def test_built_source_version_tracer(normalized_install, tmp_path):
     assert_version(normalized_install["source_before"], "01.02.003")
     assert_version(normalized_install["source_after"], "01.02.003")
     assert_version(installed_cli(source, tmp_path, "--version"), "01.02.003")
+
+
+@pytest.mark.parametrize("definition", [None, b"\xff\xfe", *[value.encode("utf-8") for value in INVALID_SOURCE]])
+def test_built_source_invalid_definition(normalized_install, tmp_path, definition):
+    source = tmp_path / "source"
+    shutil.copytree(normalized_install["source"], source)
+    path = source / "pyproject.toml"
+    original = (normalized_install["source"] / "pyproject.toml").read_bytes()
+    if definition is None:
+        path.unlink()
+    else:
+        path.write_bytes(definition)
+    # Metadata still claims the normalized version and locates this exact init.
+    assert_built_source_metadata(source, tmp_path)
+    result = installed_cli(source, tmp_path, "--version")
+    assert result.stdout == b""
+    assert result.stderr == b"wordfreq: unable to obtain version\n"
+    assert result.returncode == 1
+    assert (normalized_install["source"] / "pyproject.toml").read_bytes() == original
+    if definition is None:
+        assert not path.exists()
+    else:
+        assert path.read_bytes() == definition
+    assert_version(installed_cli(normalized_install["site"], tmp_path, "--version"), "1.2.3")
+
+
+def test_built_source_unreadable_definition(normalized_install, tmp_path):
+    source = tmp_path / "source"
+    shutil.copytree(normalized_install["source"], source)
+    assert_built_source_metadata(source, tmp_path)
+    marker = tmp_path / "permission-reached"
+    result = isolated_python(source, tmp_path, '''
+from wordfreq import __main__ as cli
+target = Path(sites[0]) / "pyproject.toml"
+original = Path.open
+calls = []
+def denied(path, *args, **kwargs):
+    if path == target and args == ("rb",) and not kwargs:
+        calls.append(True)
+        raise PermissionError("private source permission diagnostic")
+    return original(path, *args, **kwargs)
+Path.open = denied
+try:
+    cli.main(["--version"])
+except SystemExit as error:
+    assert calls == [True], calls
+    Path(sys.argv[2]).write_bytes(b"reached rb exactly once")
+    raise
+''', marker)
+    assert result.stdout == b""
+    assert result.stderr == b"wordfreq: unable to obtain version\n"
+    assert result.returncode == 1
+    assert marker.read_bytes() == b"reached rb exactly once"
+    assert_version(installed_cli(normalized_install["site"], tmp_path, "--version"), "1.2.3")
 
 
 @pytest.mark.parametrize("foreign_first", [True, False])

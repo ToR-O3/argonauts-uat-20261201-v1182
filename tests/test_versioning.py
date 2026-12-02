@@ -98,8 +98,13 @@ def test_source_missing_definition_has_cause(resolver_source):
     assert isinstance(caught.value.__cause__, FileNotFoundError)
 
 
-def test_source_permission_failure_is_injected(resolver_source, monkeypatch):
+@pytest.mark.parametrize("build_metadata", [False, True])
+def test_source_permission_failure_is_injected(resolver_source, monkeypatch, build_metadata):
     versioning, root = resolver_source
+    if build_metadata:
+        owner = FakeDistribution(root, identity="wordfreq.egg-info")
+        owner._path.mkdir()
+        set_candidates(monkeypatch, versioning, [owner])
     original = Path.open
     calls = []
 
