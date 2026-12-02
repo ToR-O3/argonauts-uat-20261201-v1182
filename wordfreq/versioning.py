@@ -10,8 +10,8 @@ class VersionError(Exception):
 
 
 def _validate_version(value: object) -> str:
-    if (not isinstance(value, str) or not value or len(value.splitlines()) != 1
-            or any(unicodedata.category(char) in {"Cc", "Cs"} for char in value)):
+    if (not isinstance(value, str) or not value
+            or any(unicodedata.category(char) in {"Cc", "Cs", "Zl", "Zp"} for char in value)):
         raise ValueError("invalid version string")
     return value
 
@@ -59,7 +59,10 @@ def _source_version(root: Path) -> str:
     project = config["project"]
     if not isinstance(project, dict) or project.get("name") != "wordfreq":
         raise ValueError("invalid project identity")
-    if "version" in project.get("dynamic", []):
+    dynamic = project.get("dynamic", [])
+    if not isinstance(dynamic, list) or any(not isinstance(field, str) for field in dynamic):
+        raise ValueError("invalid dynamic definition")
+    if "version" in dynamic:
         raise ValueError("dynamic version unsupported")
     return _validate_version(project["version"])
 
