@@ -68,7 +68,11 @@ def _version_diagnostic(message: str) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="wordfreq")
+    # Version selection belongs to the exact-token scan, not argparse actions.
+    # Document it statically without introducing a new abbreviation candidate.
+    parser = argparse.ArgumentParser(
+        prog="wordfreq", epilog="--version: show the version and exit."
+    )
     parser.add_argument("filename")
     parser.add_argument("--top", type=int, default=10)
     parser.add_argument("--format", choices=["text", "json"], default="text")
