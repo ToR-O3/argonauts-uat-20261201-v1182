@@ -19,6 +19,20 @@ def run_cli(*args):
     )
 
 
+def run_cli_bytes(*args, cwd=ROOT, env=None):
+    return subprocess.run(
+        [sys.executable, "-m", "wordfreq", *map(str, args)],
+        cwd=cwd, env=env, capture_output=True, timeout=10,
+    )
+
+
+def test_version_source_tracer():
+    result = run_cli_bytes("--version")
+    assert result.stdout == b"wordfreq 0.1.0\n"
+    assert result.stderr == b""
+    assert result.returncode == 0
+
+
 def test_default_text_normalizes_sorts_and_limits_to_ten(tmp_path):
     path = tmp_path / "input.txt"
     path.write_text("Zoo APPLE apple zoo Hello hello HELLO one, two. one b c d e f g h", encoding="utf-8")
