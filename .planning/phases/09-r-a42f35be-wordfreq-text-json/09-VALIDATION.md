@@ -3,7 +3,7 @@ phase: "09"
 slug: "r-a42f35be-wordfreq-text-json"
 status: validated
 nyquist_compliant: false
-wave_0_complete: false
+wave_0_complete: true
 created: "2026-12-04"
 ---
 
@@ -84,7 +84,11 @@ percent集約回帰、各waveの隔離focused、および09-03-02で必須の隔
 - [ ] 隔離focused/full最終回帰は短周期30秒基準と分離し、必須範囲を維持して各実測時間・件数・終了値・skip/xfailを報告
 - [ ] nyquist_compliantは実行/監査後のみtrue
 
-**Approval:** pending
+**Approval:** manual-onlyの受容はpending。自動検証の監査のみvalidated（partial）。
+
+### Execution sign-off addendum
+
+09-01〜03 SUMMARY・現物named tests・今回percent358成功・隔離先行9file1425成功（84.49秒/exit0/skip0/xfail0）を照合。Wave0の全missing named node/共有helperは実装済み、旧oracleは編集前採取で新生成していない。watch modeなし。全task固有feedbackはSUMMARY実測30秒未満、集約percent31.01秒と隔離regression84.49秒は別枠。上の未チェック表は計画時の履歴であり、実task自動検証/Wave0/latency/回帰の実行は今回このaddendumで確認済み。nyquist_compliantだけはmanual-only7項目があるためfalseを維持。新規試験は追加せず、Step4 choice2の指定範囲を越えない。
 
 ## Validation Audit 2026-12-03
 
