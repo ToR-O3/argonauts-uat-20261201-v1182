@@ -315,6 +315,101 @@ def test_min_count_argument_precedence(tmp_path, monkeypatch, capsysbinary,
 
 
 @pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("number", [" 2", "2 ", "+2", "２", "٢", "1_0"])
+def test_min_count_numeric_forms(tmp_path, output_format, number):
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple banana")
+    result = run_cli_bytes(path, "--min-count", number, "--format", output_format)
+    expected = (b"" if output_format == "text" else b"[]\n") if number == "1_0" else (
+        b"2\tapple\n" if output_format == "text" else b'[{"word": "apple", "count": 2}]\n')
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("option", ["--m", "--mi", "--min", "--min-c"])
+def test_min_count_abbreviations(tmp_path, output_format, option):
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple banana")
+    expected = b"2\tapple\n" if output_format == "text" else b'[{"word": "apple", "count": 2}]\n'
+    for spelling in (option, "--min-count"):
+        result = run_cli_bytes(path, spelling, "2", "--to", "1", "--fo", output_format)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("first,last", [("2", "3"), ("0", "2"), ("abc", "2"), ("2", "0")])
+def test_min_count_repeated_arguments(tmp_path, monkeypatch, capsysbinary, output_format, first, last):
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple apple banana banana")
+    args = [str(path), "--format", output_format, "--min-count", first, "--min-count", last]
+    result = run_cli_bytes(*args)
+    if first == "abc" or last == "0":
+        observed = _min_count_terminal_main(args, {str(path)}, monkeypatch, capsysbinary)
+        assert observed == (result.returncode, result.stdout, result.stderr)
+        assert observed[:2] == (2, b"")
+        reason = (b"argument --min-count: invalid int value: 'abc'" if first == "abc" else
+                  b"--min-count must be >= 1")
+        assert result.stderr.splitlines()[-1] == b"wordfreq: error: " + reason
+        assert b"Traceback" not in result.stderr
+    else:
+        expected = b"3\tapple\n" + (b"2\tbanana\n" if last == "2" else b"")
+        if output_format == "json":
+            expected = (b'[{"word": "apple", "count": 3}, {"word": "banana", "count": 2}]\n'
+                        if last == "2" else b'[{"word": "apple", "count": 3}]\n')
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == b"apple apple apple banana banana"
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_min_count_huge_decimal(tmp_path, output_format):
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple banana")
+    env = os.environ.copy()
+    env["PYTHONINTMAXSTRDIGITS"] = "4300"
+    probe = subprocess.run([sys.executable, "-c", "import sys; print(sys.get_int_max_str_digits())"],
+                           cwd=ROOT, env=env, capture_output=True, timeout=10)
+    assert (probe.returncode, probe.stdout, probe.stderr) == (0, b"4300\n", b"")
+    for option in ("--min-count", "--top"):
+        result = run_cli_bytes(path, "--format", output_format, option, "9" * 5000, env=env)
+        assert (result.returncode, result.stdout) == (2, b"")
+        diagnostic = result.stderr.splitlines()[-1]
+        assert diagnostic.startswith(b"wordfreq: error: argument " + option.encode() + b": invalid int value:")
+        assert b"Traceback" not in result.stderr
+        assert result.stderr.count(b"wordfreq: error:") == 1
+
+
+def test_min_count_parser_contract(tmp_path, monkeypatch, capsysbinary):
+    import argparse
+    from wordfreq import __main__ as cli
+
+    parser = cli.build_parser()
+    action, = [action for action in parser._actions if "--min-count" in action.option_strings]
+    assert type(action) is argparse._StoreAction
+    assert action.type is int
+    assert action.default == 1
+    assert action.metavar == "N"
+    assert parser.allow_abbrev is True
+    assert parser.parse_args(["input.txt"]).min_count == 1
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple banana")
+    original = parser.parse_args
+    calls = []
+
+    def parse(args):
+        calls.append(list(args))
+        return original(args)
+
+    args = [str(path), "--min-count", "2"]
+    monkeypatch.setattr(parser, "parse_args", parse)
+    monkeypatch.setattr(cli, "build_parser", lambda: parser)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert calls == [args]
+    assert (caught.value.code, captured.out, captured.err) == (0, b"2\tapple\n", b"")
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
 def test_short_input_failure_tracer(tmp_path, output_format):
     path = tmp_path / "invalid.txt"
     data = b"hello\xff"
