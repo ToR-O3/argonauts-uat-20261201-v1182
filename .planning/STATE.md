@@ -1,16 +1,17 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 09
-status: completed
-stopped_at: Phase 09 complete — all phases complete
-last_updated: "2026-12-03T22:15:42.334Z"
-state_head: 8a3fa1c9a74e73404f1a5795c2ab8e1b2eb87550
+current_phase: 10
+current_phase_name: r-45d9515f wordfreq 結果の並び順選択
+status: ready_to_execute
+stopped_at: Phase 10 planning verified only — implementation not started
+last_updated: "2026-12-03T23:40:06.101Z"
+state_head: 8979837bb89ea6d1073a479e5f9e09b88a61f9ff
 progress:
-  total_phases: 5
+  total_phases: 6
   completed_phases: 1
-  total_plans: 20
+  total_plans: 23
   completed_plans: 20
-  percent: 20
+  percent: 17
 ---
 
 # Project State
@@ -21,9 +22,13 @@ See: .planning/PROJECT.md
 
 ## Current Position
 
-Phase: 09
+Phase: 10 (r-45d9515f wordfreq 結果の並び順選択) — READY TO EXECUTE
 Plan: Not started
-Status: All phases complete
+Status: Ready to execute — planning only; no automatic advancement
+
+Phase10の計画完了: PRD由来CONTEXTへ回答C-01〜03を限定反映し、独立RESEARCH/PATTERNS、VALIDATION、SOURCE-AUDITと3 PLAN（6 tasks／3 waves）を作成。独立gsd-plan-checkerは初回VERIFICATION PASSED、指摘なし。全REQ-17〜21を計画frontmatter/taskに照合。失敗方向probe15/15 ok、パスprobe15/15 not_applicable（対応形式外、解決成功とは扱わない）。公式post-planning解析は要求5/5、決定はextracted 0 of Nの形式警告。context_coverage_gate=falseを変更せずD-01〜12を独立checkerで全件照合。未分類edge5・descriptorless禁止2は未解決/未検証、VALIDATION draft/nyquist=false/wave0=false。研究baselineの既存試験は新sortの合格ではない。実装・新試験・README更新・機能受容・公開へ進まず本工程を終了する。研究時の一時symlink225件だけを非再帰で削除し、通常一時データは再帰削除の承認制約により.planning/tmp内へ残した。旧Phase09以下の受容・OQ・UATは一切変更しない。
+
+以下はPhase09以前の履歴（当時の記録を保持）:
 
 Phase09の計画完了: PRD由来CONTEXT、独立RESEARCH/PATTERNS、VALIDATION、SOURCE-AUDITと3 PLANを作成。checker初回warning1（短周期30秒と長時間回帰の区分）を改訂し、独立再確認で指摘0。失敗方向probe11/11 ok、パスprobe11/11 not_applicable（Python形式未対応、解決済みとは扱わない）。公式post-planning解析は要求5/5、決定はextracted 0 of Nの形式制約。D-01〜07は独立checkerで全件照合。context_coverage_gate=falseを変更せず、未分類edge5・descriptor-less禁止2を未解決/未検証で保持。VALIDATION draft/nyquist=false/wave0=false。Phase07 human_neededとSTATE/現物差分、旧人間未受容flagは解除しない。実行には正式な受容・整合記録または未受容を残した明示着手許可が必要。今回の研究baseline66成功は新機能の合格ではない。
 
@@ -42,7 +47,7 @@ Phase06の現状（継続、受容していない）: human_needed — independe
 Historical stopped-at (retained verbatim): Phase 04 verification human_needed; WR-01 closed; four pending human judgments saved to UAT; no advancement
 Historical resume-file: .planning/phases/04-r-99801ac1-wordfreq-version-wordfreq-0-1-0-1-pyproject-toml/04-GAP-EXECUTION.md
 
-Progress: [██░░░░░░░░] 20%
+Progress: [██░░░░░░░░] 17%
 
 ## Accumulated Context
 
@@ -73,8 +78,11 @@ Progress: [██░░░░░░░░] 20%
 ## Session
 
 **Last session:** 2026-12-03T22:08:28.348Z
-**Stopped at:** Phase 09 complete — all phases complete
-**Resume file:** .planning/phases/09-r-a42f35be-wordfreq-text-json/09-UAT.md
+**Stopped at:** Phase 10 planning verified only — implementation not started
+**Resume file:** .planning/phases/10-r-45d9515f-wordfreq-sort-count-word-2-top-arg/10-01-PLAN.md
+
+Historical Phase09 stopped-at: Phase 09 complete — all phases complete
+Historical Phase09 resume-file: .planning/phases/09-r-a42f35be-wordfreq-text-json/09-UAT.md
 
 Historical Phase07 session stopped-at: Phase07 planning verified only; execution gated by Phase06 human_needed; no implementation or advancement
 Historical Phase07 resume-file: .planning/phases/07-r-feca686a-wordfreq-min-count-n-n-n-1-n-1-top/07-01-PLAN.md

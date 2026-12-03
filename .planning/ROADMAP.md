@@ -123,6 +123,11 @@ Plans:
 **Plans:** 3 plans
 
 Plans:
+**Wave 1**
 - [ ] 10-01-PLAN.md — Wave 1: 実CLI sort tracer・純粋order・Unicode/top/割合の集合保存
+
+**Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 10-02-PLAN.md — Wave 2: 静的help tracer・引数/失敗優先・入力非取得/版互換
+
+**Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 10-03-PLAN.md — Wave 3: 既存日本語README追記・実例tracer・最新隔離全回帰
