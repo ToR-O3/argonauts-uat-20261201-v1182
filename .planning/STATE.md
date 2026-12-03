@@ -1,16 +1,16 @@
 ---
 gsd_state_version: "1.0"
-current_phase: 07
-current_phase_name: r-feca686a-wordfreq-min-count-n-n-n-1-n-1-top
+current_phase: 09
+current_phase_name: r-a42f35be wordfreq 割合表示
 status: planned
-stopped_at: Phase07 planning verified only; execution gated by Phase06 human_needed; no implementation or advancement
-last_updated: "2026-12-02T20:28:48.273Z"
-state_head: 53994edc49bb18aa2ec2eb90ce5c81380361ac0b
+stopped_at: Phase09 planning verified only; Phase07 human_needed and formal execution start gate preserved; no implementation or advancement
+last_updated: "2026-12-03T20:48:44.397Z"
+state_head: 295cb880f977823224edeae0b796b8e11766879d
 progress:
-  total_phases: 4
+  total_phases: 5
   completed_phases: 0
-  total_plans: 17
-  completed_plans: 14
+  total_plans: 20
+  completed_plans: 17
   percent: 0
 ---
 
@@ -22,11 +22,13 @@ See: .planning/PROJECT.md
 
 ## Current Position
 
-Phase: 07 (r-feca686a-wordfreq-min-count-n-n-n-1-n-1-top) — PLANNED ONLY; EXECUTION GATED
-Plan: 0 of 3 executed (3 plans verified; 8 tasks; 3 waves)
-Status: planned — independent plan-checker round2 BLOCKER 0 / WARNING 0. REQ-08〜11 covered, 36 OpenSpec scenarios mapped. No implementation, feature test execution, acceptance, publication or advancement.
+Phase: 09 (r-a42f35be wordfreq 割合表示) — PLANNED ONLY; execution start gate preserved
+Plan: 0 of 3 executed (3 plans verified; 6 tasks; 3 waves)
+Status: planned — independent plan-checker round2 BLOCKER 0 / WARNING 0 / INFO 0. REQ-12〜16 covered, 21 OpenSpec scenarios mapped. No implementation, feature test execution, acceptance, publication or advancement.
 
-Phase07の計画完了: CONTEXT / RESEARCH / PATTERNS / VALIDATION / SOURCE-AUDITと3 PLANを作成。既存baselineのみQuick8・Focused508・Full788件合格。失敗方向probe14/14 ok、パスprobe14/14 not_applicable（解決済みとは扱わない）。post-planning gap解析は要求4/4、決定はextracted 0 of Nの形式制約。D-01〜11は独立checkerが全件照合。context_coverage_gate=falseは変更せず、未分類edge4件をunresolved、VALIDATION draft/nyquist=false/wave0=falseで保持する。
+Phase09の計画完了: PRD由来CONTEXT、独立RESEARCH/PATTERNS、VALIDATION、SOURCE-AUDITと3 PLANを作成。checker初回warning1（短周期30秒と長時間回帰の区分）を改訂し、独立再確認で指摘0。失敗方向probe11/11 ok、パスprobe11/11 not_applicable（Python形式未対応、解決済みとは扱わない）。公式post-planning解析は要求5/5、決定はextracted 0 of Nの形式制約。D-01〜07は独立checkerで全件照合。context_coverage_gate=falseを変更せず、未分類edge5・descriptor-less禁止2を未解決/未検証で保持。VALIDATION draft/nyquist=false/wave0=false。Phase07 human_neededとSTATE/現物差分、旧人間未受容flagは解除しない。実行には正式な受容・整合記録または未受容を残した明示着手許可が必要。今回の研究baseline66成功は新機能の合格ではない。
+
+Phase07の計画完了（当時の履歴）: CONTEXT / RESEARCH / PATTERNS / VALIDATION / SOURCE-AUDITと3 PLANを作成。既存baselineのみQuick8・Focused508・Full788件合格。失敗方向probe14/14 ok、パスprobe14/14 not_applicable（解決済みとは扱わない）。post-planning gap解析は要求4/4、決定はextracted 0 of Nの形式制約。D-01〜11は独立checkerが全件照合。context_coverage_gate=falseは変更せず、未分類edge4件をunresolved、VALIDATION draft/nyquist=false/wave0=falseで保持する。
 
 Phase06の現状（継続、受容していない）: human_needed — independent verification 10/10 behavior truths, six pending human checks in 06-UAT.md; phase completion and human acceptance pending. Phase07実行には既存PLANの依存ゲートを満たす正式記録、またはPhase06未受容を残した明示的着手許可が別途必要。本工程は計画で停止する。
 
@@ -67,8 +69,11 @@ Progress: [░░░░░░░░░░] 0%
 ## Session
 
 **Last session:** 2026-12-02T20:28:48.273Z
-**Stopped at:** Phase07 planning verified only; execution gated by Phase06 human_needed; no implementation or advancement
-**Resume file:** .planning/phases/07-r-feca686a-wordfreq-min-count-n-n-n-1-n-1-top/07-01-PLAN.md
+**Stopped at:** Phase09 planning verified only; Phase07 human_needed and formal execution start gate preserved; no implementation or advancement
+**Resume file:** .planning/phases/09-r-a42f35be-wordfreq-text-json/09-01-PLAN.md
+
+Historical Phase07 session stopped-at: Phase07 planning verified only; execution gated by Phase06 human_needed; no implementation or advancement
+Historical Phase07 resume-file: .planning/phases/07-r-feca686a-wordfreq-min-count-n-n-n-1-n-1-top/07-01-PLAN.md
 
 Historical Phase06 session stopped-at (retained verbatim): Phase06 verification human_needed; six pending checks in 06-UAT; no advancement
 Historical Phase06 resume-file: .planning/phases/06-r-6d12270f-wordfreq-2026/06-EXECUTION-GATE.md
