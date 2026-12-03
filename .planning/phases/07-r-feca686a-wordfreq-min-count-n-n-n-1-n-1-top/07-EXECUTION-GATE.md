@@ -106,3 +106,27 @@ No recommended choice is specified. Stop awaiting selection without changing VAL
 
 Required line check returned exit0: enforce errors empty, official completeness3/3 summaries, verification status missing warning, gsd_unpublished pending until task completion. This is a checkpoint, not verified phase completion.
 
+## Phase07 verification closeout — human_needed (2026-12-03T02:44:41Z)
+
+The preceding Step4 checkpoint is historical. The latest matching saved source question/options answer is `Skip — mark manual-only`; applied without changing E-07-01〜04 classification/unresolved/null fields. Official all-summarized decision was resume-at-gates (missing); all3 plans already summarized, so no executor work was repeated.
+
+### Aggregate Results
+
+| Wave | Plan | Completed Tasks | Evidence |
+|---|---|---|---|
+| 1 | 07-01 | 2/2 | genuine RED4→GREEN, API/parser/CLI/README; committed SUMMARY |
+| 2 | 07-02 | 3/3 | argument/help/version test-only expansion; committed SUMMARY |
+| 3 | 07-03 | 3/3 | acquisition/composition/README protection test-only expansion; committed SUMMARY |
+
+Each plan-subject evaluation-scope resolved four reachable current-branch commits. Phase-wide evaluation-scope is degraded/no-task-commit-rows: table-style SUMMARY commits are not parsed by that seam; official phase-range fallback returns the correct five extant files. This limitation was disclosed to the independent reviewer, not repaired by editing approved plans or inventing a range.
+
+Nyquist updated validated/partial with four manual-only gaps; nyquist_compliant=false/wave_0_complete=false retained. Parent full1067 passed72.33s, no skips. Official security L1/high verified seven unique planned threats closed/0open; T-07-SC accepted only existing limited build/install authorization and keeps setuptools SUS/unknown-downloads. UI auditor confirmed CLI-only/N/A (not fabricated visual scores) and43 supplemental tests passed4.58s. Independent standard code review examined all5 scoped files, no findings;278 selected passed37.16s. Code-review disposition skipped because clean with no existing ledger/fix report. No execute:post gates; TDD capability false. Manifest excludes gap-closure/partial-wave.
+
+Prior-phase regression discovered04/05/06 verification artifacts, union nine test files. Official normalize-test-command kept one-shot pytest; run-with-timeout600 returned1067 passed125.25s, no skip. Regression list was kept in this run's explicit command rather than a cross-call git-dir handoff (no widened git-dir writes). The same project test coverage was actually executed, not replaced by a claimed result.
+
+Independent verifier read official role/required references, checked all13 must-haves, all36 OpenSpec scenario mappings and all279 new min_count cases (passed, no skip/xfail). CLI-owned fingerprint recorded in07-VERIFICATION.md. Parent's official verification.status returned **human_needed** with route verify-work. Four human_verification items were persisted verbatim into new07-UAT.md, all pending. No human tests were run. Human confirmation is deferred to merge as instructed; no verify-work/phase.complete/next phase or workflow was invoked.
+
+Additional role/verification skill reads hit the part scope guard; official workflow/role files and actual checks were used, no scope or settings changes. Native named-role injection is not exposed by this harness, so delegated subworkflows explicitly loaded their resolved official roles in full via own read_file calls instead of pretending native injection. A combined read-only resolver command was refused by the single-query parser, and the depth probe's -p payload was refused as script execution; standalone commands and a file-based installed-helper probe succeeded without changing approvals. A missing --plan-index query was corrected with the fresh actual index. These resolved execution restrictions are recorded under the saved permission, not hidden.
+
+STATE/ROADMAP/REQUIREMENTS Pending and previous VERIFICATION/UAT results remain unchanged per saved notes. Their earlier planning-only position is historical, not an assertion that the now-committed implementation is absent; this closeout and07-VERIFICATION/07-UAT are the current Phase07 execution records. Approved requirements/spec/design unchanged; production code unchanged in this run; no new packages. Existing dirty research caches and unrelated untracked files untouched. All commits only on argonauts/line/r-feca686a; no push/PR/merge.
+
