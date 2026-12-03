@@ -211,6 +211,186 @@ except SystemExit:
         assert p.read_bytes() == content
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("short_option", [None, "--exclude-short", "--exclude-s"])
+@pytest.mark.parametrize("use_exclusion", [False, True])
+@pytest.mark.parametrize("minimum", [None, 1, 2])
+@pytest.mark.parametrize("top", [None, 1, 5])
+def test_min_count_composition(tmp_path, monkeypatch, capsysbinary, output_format,
+                               short_option, use_exclusion, minimum, top):
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    data = b"a a a apple apple banana banana 7 7 2026 2026 cherry"
+    path.write_bytes(data)
+    exclusion.write_bytes(b"APPLE\n")
+    # Independent fixed ordered-pair oracle; never call product formatters here.
+    words = [("a", 3), ("2026", 2), ("7", 2), ("apple", 2), ("banana", 2), ("cherry", 1)]
+    words = [(w, n) for w, n in words
+             if not (short_option and w in ("a", "7"))
+             and not (use_exclusion and w == "apple")
+             and not (minimum == 2 and w == "cherry")][:10 if top is None else top]
+    expected = ("".join(f"{n}\t{w}\n" for w, n in words).encode() if output_format == "text"
+                else (json.dumps([{"word": w, "count": n} for w, n in words]) + "\n").encode())
+    args = [str(path), "--format", output_format]
+    if short_option:
+        args += [short_option]
+    if use_exclusion:
+        args += ["--exclude", str(exclusion)]
+    if minimum is not None:
+        args += ["--min-count", str(minimum)]
+    if top is not None:
+        args += ["--top", str(top)]
+    result = run_cli_bytes(*args)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    calls, saved = [], {}
+    originals = {name: getattr(cli, name) for name in (
+        "iter_exclusion_words", "iter_tokens", "filter_short_words", "count_words",
+        "filter_counts", "top_words", "format_text", "format_json")}
+    read_input, read_exclusion = cli.FileSource.read_text, cli.ExclusionFileSource.read_text
+
+    def acquire_exclusion(source):
+        assert calls == []
+        calls.append("exclude")
+        return read_exclusion(source)
+
+    def exclusions(text):
+        assert calls == ["exclude"]
+        calls.append("exclusions")
+        saved["excluded"] = originals["iter_exclusion_words"](text)
+        assert saved["excluded"] == frozenset({"apple"})
+        return saved["excluded"]
+
+    def acquire_input(source):
+        assert calls == (["exclude", "exclusions"] if use_exclusion else [])
+        calls.append("input")
+        return read_input(source)
+
+    def tokenize(text):
+        assert text == data.decode() and calls[-1] == "input"
+        calls.append("tokens")
+        saved["tokens"] = originals["iter_tokens"](text)
+        return saved["tokens"]
+
+    def short(tokens):
+        assert short_option and calls[-1] == "tokens" and tokens is saved["tokens"]
+        calls.append("short")
+        saved["short"] = originals["filter_short_words"](tokens)
+        return saved["short"]
+
+    def count(tokens, excluded):
+        assert calls[-1] == ("short" if short_option else "tokens")
+        assert tokens is saved["short" if short_option else "tokens"]
+        assert excluded == (frozenset({"apple"}) if use_exclusion else frozenset())
+        if use_exclusion:
+            assert excluded is saved["excluded"]
+        saved["exclusion_snapshot"] = excluded.copy()
+        calls.append("count")
+        saved["counts"] = originals["count_words"](tokens, excluded)
+        saved["count_snapshot"] = saved["counts"].copy()
+        return saved["counts"]
+
+    def filter_counts(counts, threshold):
+        assert calls[-1] == "count" and counts is saved["counts"]
+        assert threshold == (1 if minimum is None else minimum)
+        calls.append("filter")
+        saved["filtered"] = originals["filter_counts"](counts, threshold)
+        assert saved["filtered"] is not counts
+        saved["filter_snapshot"] = saved["filtered"].copy()
+        return saved["filtered"]
+
+    def select(counts, n):
+        assert calls[-1] == "filter" and counts is saved["filtered"]
+        assert n == (10 if top is None else top)
+        calls.append("top")
+        saved["pairs"] = originals["top_words"](counts, n)
+        assert saved["pairs"] == words
+        return saved["pairs"]
+
+    def format_pairs(pairs):
+        assert calls[-1] == "top" and pairs is saved["pairs"]
+        calls.append("format")
+        return originals["format_" + output_format](pairs)
+
+    monkeypatch.setattr(cli.FileSource, "read_text", acquire_input)
+    monkeypatch.setattr(cli.ExclusionFileSource, "read_text", acquire_exclusion)
+    for name, observed in (("iter_exclusion_words", exclusions), ("iter_tokens", tokenize),
+                           ("filter_short_words", short), ("count_words", count),
+                           ("filter_counts", filter_counts), ("top_words", select),
+                           ("format_" + output_format, format_pairs)):
+        monkeypatch.setattr(cli, name, observed)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+    assert calls == ((["exclude", "exclusions"] if use_exclusion else []) + ["input", "tokens"]
+                     + (["short"] if short_option else []) + ["count", "filter", "top", "format"])
+    assert saved["counts"] == saved["count_snapshot"]
+    assert saved["filtered"] == saved["filter_snapshot"]
+    if use_exclusion:
+        assert saved["excluded"] == saved["exclusion_snapshot"]
+    assert path.read_bytes() == data
+    assert exclusion.read_bytes() == b"APPLE\n"
+    ambiguous = run_cli_bytes(path, "--min-count", "2", "--ex", "--format", output_format)
+    assert ambiguous.returncode == 2 and ambiguous.stdout == b""
+    assert b"ambiguous option: --ex" in ambiguous.stderr
+
+
+@pytest.mark.parametrize("first_format", ["text", "json"])
+def test_min_count_consecutive_main(tmp_path, monkeypatch, capsysbinary, first_format):
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    data = b"a a a apple apple banana banana 7 7 2026 2026 cherry"
+    path.write_bytes(data)
+    exclusion.write_bytes(b"APPLE\n")
+    retained = []
+    real_count, real_filter = cli.count_words, cli.filter_counts
+
+    def count(tokens, excluded):
+        result = real_count(tokens, excluded)
+        retained.append((result, result.copy(), excluded, excluded.copy()))
+        return result
+
+    def filter_counts(counts, minimum):
+        result = real_filter(counts, minimum)
+        assert result is not counts
+        retained.append((result, result.copy(), frozenset(), frozenset()))
+        return result
+
+    monkeypatch.setattr(cli, "count_words", count)
+    monkeypatch.setattr(cli, "filter_counts", filter_counts)
+    cases = [
+        (None, False, False, [("a", 3), ("2026", 2), ("7", 2), ("apple", 2), ("banana", 2), ("cherry", 1)]),
+        (2, True, True, [("2026", 2), ("banana", 2)]),
+        (1, False, True, [("a", 3), ("2026", 2), ("7", 2), ("banana", 2), ("cherry", 1)]),
+        (3, True, False, []),
+        (None, False, False, [("a", 3), ("2026", 2), ("7", 2), ("apple", 2), ("banana", 2), ("cherry", 1)]),
+    ]
+    for index, (minimum, short, exclude, words) in enumerate(cases):
+        output_format = first_format if index % 2 == 0 else ("json" if first_format == "text" else "text")
+        args = [str(path), "--format", output_format]
+        if minimum is not None:
+            args += ["--min-count", str(minimum)]
+        if short:
+            args += ["--exclude-short"]
+        if exclude:
+            args += ["--exclude", str(exclusion)]
+        expected = ("".join(f"{n}\t{w}\n" for w, n in words).encode() if output_format == "text"
+                    else (json.dumps([{"word": w, "count": n} for w, n in words]) + "\n").encode())
+        result = run_cli_bytes(*args)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+        captured = capsysbinary.readouterr()
+        assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+        for counts, snapshot, excluded, exclusion_snapshot in retained:
+            assert counts == snapshot and excluded == exclusion_snapshot
+        assert len({id(item[0]) for item in retained}) == len(retained)
+        assert path.read_bytes() == data
+        assert exclusion.read_bytes() == b"APPLE\n"
+
+
 def _min_count_readme_parts(readme):
     import re
 
