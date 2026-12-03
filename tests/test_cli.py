@@ -28,6 +28,831 @@ def run_cli_bytes(*args, cwd=ROOT, env=None):
     )
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("role", ["input", "exclude"])
+@pytest.mark.parametrize("kind,reason", [
+    ("missing", b"No such file"), ("directory", b"directory"),
+    ("permission-real", b"Permission denied"),
+    ("permission-injected", b"injected permission denied"), ("utf8", b"decode"),
+])
+def test_percent_failures(tmp_path, monkeypatch, capsysbinary, output_format, role, kind, reason):
+    import builtins
+    from wordfreq import __main__ as cli, sources
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    path.write_bytes(b"apple apple banana")
+    exclusion.write_bytes(b"BANANA\n")
+    target = path if role == "input" else exclusion
+    if kind == "missing":
+        target.unlink()
+    elif kind == "directory":
+        target.unlink()
+        target.mkdir()
+        if role == "exclude":
+            reason = b"not a regular file"
+    elif kind == "utf8":
+        target.write_bytes(b"hello\xff")
+    snapshots = {p: p.read_bytes() for p in (path, exclusion) if p.is_file()}
+    mode = target.stat().st_mode if kind == "permission-real" else None
+    args = [str(path), "--exclude", str(exclusion), "--exclude-short",
+            "--min-count", "2", "--top", "1", "--format", output_format]
+    original_input, original_exclusion = cli.FileSource.read_text, cli.ExclusionFileSource.read_text
+    original_open, original_os_open = builtins.open, os.open
+    calls, forbidden_calls, denied_calls = [], [], []
+
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError("acquisition failure must terminate before downstream work")
+
+    def read_exclusion(source):
+        assert calls == []
+        calls.append("exclude")
+        return original_exclusion(source)
+
+    def read_input(source):
+        assert calls == ["exclude"]
+        calls.append("input")
+        return original_input(source)
+
+    def denied_open(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) == str(target):
+            denied_calls.append("input")
+            raise PermissionError("injected permission denied")
+        return original_open(name, *args, **kwargs)
+
+    def denied_os_open(name, *args, **kwargs):
+        if os.fspath(name) == str(target):
+            denied_calls.append("exclude")
+            raise PermissionError("injected permission denied")
+        return original_os_open(name, *args, **kwargs)
+
+    # Child control injects only the actual target boundary and asserts arrival.
+    code = '''
+import builtins, os, sys
+from wordfreq import sources, __main__ as cli
+original_open, original_os_open = builtins.open, os.open
+target, role = sys.argv[1:3]
+calls = []
+def denied_open(name, *args, **kwargs):
+    if not isinstance(name, int) and os.fspath(name) == target:
+        calls.append("input")
+        raise PermissionError("injected permission denied")
+    return original_open(name, *args, **kwargs)
+def denied_os_open(name, *args, **kwargs):
+    if os.fspath(name) == target:
+        calls.append("exclude")
+        raise PermissionError("injected permission denied")
+    return original_os_open(name, *args, **kwargs)
+sources.open, sources.os.open = denied_open, denied_os_open
+try:
+    cli.main(sys.argv[3:])
+except SystemExit:
+    assert calls == [role], calls
+    raise
+'''
+    try:
+        if mode is not None:
+            target.chmod(0)
+            try:
+                with target.open("rb"):
+                    pass
+            except PermissionError:
+                pass
+            else:
+                pytest.skip("current user bypasses chmod denial; injected control is separate evidence")
+        results = []
+        for enabled in (False, True):
+            current_args = [*args, *(["--percent"] if enabled else [])]
+            if kind == "permission-injected":
+                result = subprocess.run([sys.executable, "-c", code, str(target), role, *current_args],
+                                        cwd=ROOT, capture_output=True, timeout=10)
+            else:
+                result = run_cli_bytes(*current_args)
+            assert result.returncode == (1 if role == "input" else 2)
+            assert result.stdout == b""
+            assert os.fsencode(target) in result.stderr and reason in result.stderr
+            assert len(result.stderr.splitlines()) == 1 and b"Traceback" not in result.stderr
+            assert (b"exclusion file:" in result.stderr) == (role == "exclude")
+            results.append((result.returncode, result.stdout, result.stderr))
+            calls.clear()
+            denied_calls.clear()
+            with monkeypatch.context() as patcher:
+                patcher.setattr(cli.ExclusionFileSource, "read_text", read_exclusion)
+                patcher.setattr(cli.FileSource, "read_text", read_input if role == "input" else forbidden)
+                if kind == "permission-injected":
+                    patcher.setattr(sources, "open", denied_open, raising=False)
+                    patcher.setattr(sources.os, "open", denied_os_open)
+                for name in ("iter_tokens", "filter_short_words", "count_words", "filter_counts",
+                             "top_words", "format_text", "format_json"):
+                    patcher.setattr(cli, name, forbidden)
+                if role == "exclude":
+                    patcher.setattr(cli, "iter_exclusion_words", forbidden)
+                with pytest.raises(SystemExit) as caught:
+                    cli.main(current_args)
+            captured = capsysbinary.readouterr()
+            assert (caught.value.code, captured.out, captured.err) == results[-1]
+            assert calls == (["exclude", "input"] if role == "input" else ["exclude"])
+            assert forbidden_calls == []
+            assert denied_calls == ([role] if kind == "permission-injected" else [])
+        assert results[0] == results[1]
+    finally:
+        if mode is not None:
+            target.chmod(mode)
+        for p, content in snapshots.items():
+            assert p.read_bytes() == content
+    assert target.is_dir() if kind == "directory" else not target.exists() if kind == "missing" else target.is_file()
+
+
+@pytest.mark.parametrize("first_format", ["text", "json"])
+def test_percent_consecutive_main(tmp_path, monkeypatch, capsysbinary, first_format):
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    base = b"apple apple apple banana banana cherry"
+    extra = b"a a " + base
+    saved, observations = [], []
+    originals = {name: getattr(cli, name) for name in (
+        "count_words", "filter_counts", "top_words", "format_text", "format_json")}
+    current = {}
+
+    def remember(value):
+        saved.append((value, value.copy()))
+        return value
+
+    def count(tokens, excluded):
+        assert excluded == current["excluded"]
+        saved.append((excluded, frozenset(excluded)))
+        return remember(originals["count_words"](tokens, excluded))
+
+    def filtered(counts, threshold):
+        return remember(originals["filter_counts"](counts, threshold))
+
+    def top(counts, n):
+        return remember(originals["top_words"](counts, n))
+
+    def formatter(name):
+        def observed(pairs, **kwargs):
+            assert pairs == current["pairs"]
+            assert kwargs == ({"total": current["total"]} if current["enabled"] else {})
+            observations.append((name, dict(kwargs)))
+            return originals[name](pairs, **kwargs)
+        return observed
+
+    monkeypatch.setattr(cli, "count_words", count)
+    monkeypatch.setattr(cli, "filter_counts", filtered)
+    monkeypatch.setattr(cli, "top_words", top)
+    for name in ("format_text", "format_json"):
+        monkeypatch.setattr(cli, name, formatter(name))
+    # Independent fixed oracles; the first three calls use identical apple3/banana2/cherry1.
+    steps = [
+        (base, True, ["--top", "1"], None, 6, [("apple", 3, "50.00")]),
+        (base, False, [], None, None,
+         [("apple", 3, None), ("banana", 2, None), ("cherry", 1, None)]),
+        (base, True, ["--min-count", "2"], None, 6,
+         [("apple", 3, "50.00"), ("banana", 2, "33.33")]),
+        (extra, True, ["--exclude-short", "--exclude", str(exclusion)], b"CHERRY\n", 5,
+         [("apple", 3, "60.00"), ("banana", 2, "40.00")]),
+        (extra, False, [], None, None,
+         [("apple", 3, None), ("a", 2, None), ("banana", 2, None), ("cherry", 1, None)]),
+        (extra, True, ["--min-count", "2", "--exclude", str(exclusion)], b"BANANA\n", 6,
+         [("apple", 3, "50.00"), ("a", 2, "33.33")]),
+    ]
+    for index, (data, enabled, options, exclusion_bytes, total, rows) in enumerate(steps):
+        output_format = first_format if index % 2 == 0 else {"text": "json", "json": "text"}[first_format]
+        path.write_bytes(data)
+        exclusion.write_bytes(exclusion_bytes or b"UNUSED\n")
+        exclusion_snapshot = exclusion.read_bytes()
+        current.update(enabled=enabled, total=total, pairs=[(w, c) for w, c, _ in rows],
+                       excluded=frozenset() if exclusion_bytes is None else
+                       frozenset({"cherry" if exclusion_bytes == b"CHERRY\n" else "banana"}))
+        if output_format == "text":
+            expected = "".join(f"{c}\t{p}%\t{w}\n" if enabled else f"{c}\t{w}\n"
+                               for w, c, p in rows).encode()
+        else:
+            expected = (json.dumps([dict(word=w, count=c, **({"percentage": float(p)} if enabled else {}))
+                                    for w, c, p in rows]) + "\n").encode()
+        args = [str(path), "--format", output_format, *options, *(["--percent"] if enabled else [])]
+        result = run_cli_bytes(*args)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+        captured = capsysbinary.readouterr()
+        assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+        assert observations[-1] == ("format_" + output_format, {"total": total} if enabled else {})
+        assert len(observations) == index + 1
+        assert all(value == snapshot for value, snapshot in saved)
+        assert path.read_bytes() == data and exclusion.read_bytes() == exclusion_snapshot
+    assert len(saved) == 24
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_percent_input_failure_tracer(tmp_path, monkeypatch, capsysbinary, output_format):
+    from wordfreq import __main__ as cli
+
+    path = tmp_path / "invalid.txt"
+    data = b"hello\xff"
+    path.write_bytes(data)
+    legacy_args = [str(path), "--format", output_format]
+    legacy = run_cli_bytes(*legacy_args)
+    args = [*legacy_args, "--percent"]
+    result = run_cli_bytes(*args)
+    assert (result.returncode, result.stdout, result.stderr) == (1, b"", legacy.stderr)
+    assert legacy.returncode == 1 and legacy.stdout == b""
+    assert os.fsencode(path) in result.stderr and b"decode" in result.stderr
+    assert len(result.stderr.splitlines()) == 1 and b"Traceback" not in result.stderr
+    calls, forbidden_calls = [], []
+    original_read = cli.FileSource.read_text
+
+    def read(source):
+        calls.append(source._path)
+        return original_read(source)
+
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError("input failure must terminate before downstream work")
+
+    monkeypatch.setattr(cli.FileSource, "read_text", read)
+    monkeypatch.setattr(cli.ExclusionFileSource, "read_text", forbidden)
+    for name in ("iter_exclusion_words", "iter_tokens", "filter_short_words", "count_words",
+                 "filter_counts", "top_words", "format_text", "format_json"):
+        monkeypatch.setattr(cli, name, forbidden)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (
+        result.returncode, result.stdout, result.stderr)
+    assert calls == [str(path)] and forbidden_calls == []
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("columns", ["40", "120"])
+@pytest.mark.parametrize("args,code", [
+    (["--help"], 0), (["-h"], 0), (["--percent", "--help"], 0),
+    (["--help", "--percent"], 0), (["--help", "--percent=1"], 0),
+    (["--help", "--per", "--top", "abc"], 0), (["--per", "--help"], 0),
+    (["--top", "abc", "--help"], 2),
+])
+def test_percent_help(monkeypatch, capsysbinary, columns, args, code):
+    import re
+
+    monkeypatch.setenv("COLUMNS", columns)
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {"missing.txt", "--percent", "--per", ""},
+                                        monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert result.returncode == code
+    if code == 0:
+        assert result.stderr == b""
+        text = " ".join(re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", result.stdout.decode()).split())
+        assert ("show percentage (%) of all counted word occurrences, rounded to 2 decimal places, "
+                "in text and json; omitted: keep existing output") in text
+        assert "%%" not in text
+        for old in ("--percent", "filename", "--top", "--format", "--min-count N", "--exclude FILE",
+                    "--exclude-short", "--version"):
+            assert old in text
+    else:
+        assert result.stdout == b""
+        assert result.stderr.splitlines()[-1] == (
+            b"wordfreq: error: argument --top: invalid int value: 'abc'")
+    assert b"Traceback" not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("options,diagnostic,no_filename", [
+    *[([prefix + suffix], "unrecognized arguments: " + prefix + suffix, False)
+      for prefix in ("--p", "--pe", "--per", "--perc", "--perce", "--percen")
+      for suffix in ("", "=1", "=value")],
+    (["--percent=1"], "argument --percent: ignored explicit argument '1'", False),
+    (["--percent=value"], "argument --percent: ignored explicit argument 'value'", False),
+    (["--percent"], "the following arguments are required: filename", True),
+    (["--percent", "extra.txt"], "unrecognized arguments: extra.txt", False),
+    (["--percent", "1"], "unrecognized arguments: 1", False),
+    (["--percent", "--top", "abc"], "argument --top: invalid int value: 'abc'", False),
+    (["--percent", "--top", "0"], "--top must be >= 1", False),
+    (["--percent", "--top", "-1"], "--top must be >= 1", False),
+    (["--percent", "--format", "xml"],
+     "argument --format: invalid choice: 'xml' (choose from 'text', 'json')", False),
+    (["--percent", "--min-count", "abc"], "argument --min-count: invalid int value: 'abc'", False),
+    (["--percent", "--min-count", "0"], "--min-count must be >= 1", False),
+    (["--percent", "--min-count=-1"], "--min-count must be >= 1", False),
+    (["--percent", "--min-count"], "argument --min-count: expected one argument", False),
+    (["--percent", "--exclude="], "--exclude requires a non-empty FILE", False),
+    (["--percent", "--exclude"], "argument --exclude: expected one argument", False),
+    (["--exclude", "--percent"], "argument --exclude: expected one argument", False),
+    (["--percent", "--top", "0", "--min-count", "0"], "--top must be >= 1", False),
+    (["--percent", "--top", "0", "--min-count", "abc"],
+     "argument --min-count: invalid int value: 'abc'", False),
+    (["--percent", "--min-count", "0", "--exclude="], "--min-count must be >= 1", False),
+])
+def test_percent_arguments(tmp_path, monkeypatch, capsysbinary,
+                           output_format, options, diagnostic, no_filename):
+    path = tmp_path / "missing.txt"
+    args = ([] if no_filename else [str(path)]) + ["--format", output_format, *options]
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {str(path), "extra.txt", ""}, monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert observed[:2] == (2, b"")
+    assert result.stderr.splitlines()[-1] == b"wordfreq: error: " + diagnostic.encode()
+    assert result.stderr.count(b"wordfreq: error:") == 1
+    assert b"usage:" in result.stderr
+    for forbidden in (b"No such file", b"exclusion file:", b"Traceback"):
+        assert forbidden not in result.stderr
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("case", [
+    "--t", "--to", "--f", "--fo", "--for", "--form", "--forma",
+    "--m", "--mi", "--min", "--min-c", "--exclude-s", "--exclude", "--ex",
+    "before", "after", "repeat", "filename-percent", "filename-prefix", "filename-value",
+    "exclude-value", "version", "filename-version",
+])
+def test_percent_aliases_and_context(tmp_path, monkeypatch, capsysbinary, output_format, enabled, case):
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    data = b"apple apple banana"
+    path.write_bytes(data)
+    exclusion.write_bytes(b"banana\n")
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    flags = ["--percent"] if enabled else []
+    args = [str(path), "--format", output_format, *flags]
+    selected = [("apple", 2), ("banana", 1)]
+    total = 3
+    if case in ("--t", "--to"):
+        args += [case, "1"]
+        selected = [("apple", 2)]
+    elif case in ("--f", "--fo", "--for", "--form", "--forma"):
+        args = [str(path), case, output_format, *flags]
+    elif case in ("--m", "--mi", "--min", "--min-c"):
+        args += [case, "2"]
+        selected = [("apple", 2)]
+    elif case == "--exclude-s":
+        args += [case]
+    elif case == "--exclude":
+        args += [case, str(exclusion)]
+        selected, total = [("apple", 2)], 2
+    elif case == "--ex":
+        args += [case]
+        result = run_cli_bytes(*args)
+        observed = _min_count_terminal_main(args, {str(path), str(exclusion)}, monkeypatch, capsysbinary)
+        assert observed == (result.returncode, result.stdout, result.stderr)
+        assert observed[:2] == (2, b"")
+        assert result.stderr.splitlines()[-1] == (
+            b"wordfreq: error: ambiguous option: --ex could match --exclude, --exclude-short")
+        return
+    elif case in ("before", "after", "repeat"):
+        # These controls explicitly enable the flag, independent of the alias axis.
+        enabled = True
+        args = (["--percent", str(path)] if case == "before" else [str(path), "--percent"])
+        args += ["--format", output_format]
+        if case == "repeat":
+            args += ["--percent", "--percent"]
+    elif case.startswith("filename-"):
+        name = {"filename-percent": "--percent", "filename-prefix": "--per",
+                "filename-value": "--percent=1", "filename-version": "--version"}[case]
+        (tmp_path / name).write_bytes(data)
+        args = ["--format", output_format, *flags, "--", name]
+        # Special names are values after --, never implicit flag activation.
+    elif case == "exclude-value":
+        (tmp_path / "--percent").write_bytes(b"banana\n")
+        args += ["--exclude=--percent"]
+        selected, total = [("apple", 2)], 2
+    elif case == "version":
+        for token in ("--percent", "--percent=1", "--percent=value",
+                      *(prefix + suffix
+                        for prefix in ("--p", "--pe", "--per", "--perc", "--perce", "--percen")
+                        for suffix in ("", "=1", "=value"))):
+            for companion in ([token], [token, "--help"]):
+                for argv in (["--version", *companion], [*companion, "--version"]):
+                    result = run_cli_bytes(*argv)
+                    observed = _min_count_terminal_main(argv, {str(path), str(exclusion)},
+                                                        monkeypatch, capsysbinary, version=True)
+                    assert observed == (result.returncode, result.stdout, result.stderr)
+                    assert observed == (0, b"wordfreq 0.1.0\n", b"")
+        return
+
+    result = run_cli_bytes(*args, cwd=tmp_path, env=env)
+    with monkeypatch.context() as patcher:
+        patcher.chdir(tmp_path)
+
+        def forbidden():
+            raise AssertionError("non-version context must not obtain metadata")
+
+        patcher.setattr(cli, "resolve_version", forbidden)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (
+        result.returncode, result.stdout, result.stderr)
+    assert (result.returncode, result.stderr) == (0, b"")
+    percentages = {"apple": ("100.00" if total == 2 else "66.67"), "banana": "33.33"}
+    if output_format == "text":
+        expected = "".join(f"{count}\t" + (percentages[word] + "%\t" if enabled else "")
+                           + word + "\n" for word, count in selected).encode()
+        assert result.stdout == expected
+    else:
+        expected = [dict(word=word, count=count,
+                         **({"percentage": float(percentages[word])} if enabled else {}))
+                    for word, count in selected]
+        assert json.loads(result.stdout) == expected
+        if not enabled:
+            legacy = (b'[{"word": "apple", "count": 2}]\n' if len(selected) == 1 else
+                      b'[{"word": "apple", "count": 2}, {"word": "banana", "count": 1}]\n')
+            assert result.stdout == legacy
+    assert path.read_bytes() == data
+    assert exclusion.read_bytes() == b"banana\n"
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_percent_parser_contract(tmp_path, monkeypatch, capsysbinary, enabled):
+    from wordfreq import __main__ as cli
+
+    parser = cli.build_parser()
+    assert parser.allow_abbrev is True
+    assert parser.parse_args(["input.txt"]).percent is False
+    assert parser.parse_args(["input.txt", "--percent"]).percent is True
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple banana")
+    original_parse, original_build = parser.parse_args, cli.build_parser
+    calls = []
+
+    def parse(args):
+        calls.append("parse")
+        return original_parse(args)
+
+    def build():
+        calls.append("build")
+        return parser
+
+    assert callable(original_build)
+    monkeypatch.setattr(parser, "parse_args", parse)
+    monkeypatch.setattr(cli, "build_parser", build)
+    args = [str(path), "--to", "1", *(["--percent"] if enabled else [])]
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    expected = b"2\t66.67%\tapple\n" if enabled else b"2\tapple\n"
+    assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+    assert calls == ["build", "parse"]
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_percent_argument_tracer(tmp_path, monkeypatch, capsysbinary, output_format):
+    path = tmp_path / "missing.txt"
+    args = [str(path), "--per", "--format", output_format]
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {str(path)}, monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert observed[:2] == (2, b"")
+    assert result.stderr.splitlines()[-1] == b"wordfreq: error: unrecognized arguments: --per"
+    assert b"No such file" not in result.stderr
+    assert b"Traceback" not in result.stderr
+    path.write_bytes(b"apple apple banana")
+    control = run_cli_bytes(path, "--percent", "--to", "1", "--fo", output_format)
+    expected = (b"2\t66.67%\tapple\n" if output_format == "text" else
+                b'[{"word": "apple", "count": 2, "percentage": 66.67}]\n')
+    assert (control.returncode, control.stdout, control.stderr) == (0, expected, b"")
+
+
+@pytest.mark.parametrize("output_format", [None, "text", "json"])
+def test_percent_tracer_outputs(tmp_path, output_format):
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple apple banana banana cherry")
+    options = [] if output_format is None else ["--format", output_format]
+    result = run_cli_bytes(path, "--percent", "--min-count", "2", "--top", "1", *options)
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == b""
+    if output_format == "json":
+        assert json.loads(result.stdout) == [{"word": "apple", "count": 3, "percentage": 50}]
+    else:
+        assert result.stdout == b"3\t50.00%\tapple\n"
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("top", [None, 1, 3])
+@pytest.mark.parametrize("minimum", [None, 1, 2, 4])
+def test_percent_denominator(tmp_path, output_format, top, minimum):
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"APPLE apple apple banana banana cherry")
+    args = [str(path), "--percent", "--format", output_format]
+    if top is not None:
+        args += ["--top", str(top)]
+    if minimum is not None:
+        args += ["--min-count", str(minimum)]
+    words = [("apple", 3, "50.00"), ("banana", 2, "33.33"), ("cherry", 1, "16.67")]
+    words = [(w, c, p) for w, c, p in words if c >= (minimum or 1)][:top or 10]
+    result = run_cli_bytes(*args)
+    assert (result.returncode, result.stderr) == (0, b"")
+    if output_format == "text":
+        assert result.stdout == "".join(f"{c}\t{p}%\t{w}\n" for w, c, p in words).encode()
+    else:
+        assert json.loads(result.stdout) == [
+            {"word": w, "count": c, "percentage": float(p)} for w, c, p in words]
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_percent_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_format, enabled):
+    from collections import Counter
+    from wordfreq import __main__ as cli
+
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"APPLE apple apple banana banana cherry")
+    calls, saved = [], {}
+    original_count, original_filter, original_top = cli.count_words, cli.filter_counts, cli.top_words
+    original_formatter = getattr(cli, "format_" + output_format)
+
+    class ObservedCounter(Counter):
+        def values(self):
+            calls.append("total")
+            assert calls == ["count", "total"]
+            return super().values()
+
+    def count(tokens, excluded):
+        assert calls == [] and excluded == frozenset()
+        calls.append("count")
+        counts = ObservedCounter(original_count(tokens, excluded))
+        assert counts == Counter(apple=3, banana=2, cherry=1)
+        saved["counts"], saved["snapshot"] = counts, counts.copy()
+        return counts
+
+    def filter_counts(counts, threshold):
+        assert calls == (["count", "total"] if enabled else ["count"])
+        assert counts is saved["counts"] and counts == saved["snapshot"]
+        assert threshold == 2
+        calls.append("filter")
+        saved["filtered"] = original_filter(counts, threshold)
+        return saved["filtered"]
+
+    def top_words(counts, n):
+        assert calls[-1] == "filter" and counts is saved["filtered"] and n == 1
+        calls.append("top")
+        saved["pairs"] = original_top(counts, n)
+        saved["pair_snapshot"] = saved["pairs"].copy()
+        return saved["pairs"]
+
+    def formatter(pairs, **kwargs):
+        assert calls[-1] == "top" and pairs is saved["pairs"]
+        assert pairs == [("apple", 3)]
+        assert kwargs == ({"total": 6} if enabled else {})
+        calls.append("format")
+        return original_formatter(pairs, **kwargs)
+
+    monkeypatch.setattr(cli, "count_words", count)
+    monkeypatch.setattr(cli, "filter_counts", filter_counts)
+    monkeypatch.setattr(cli, "top_words", top_words)
+    monkeypatch.setattr(cli, "format_" + output_format, formatter)
+    args = [str(path), "--format", output_format, "--min-count", "2", "--top", "1"]
+    if enabled:
+        args += ["--percent"]
+    result = run_cli_bytes(*args)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    expected = (b"3\t50.00%\tapple\n" if enabled else b"3\tapple\n")
+    if output_format == "json":
+        expected = (b'[{"word": "apple", "count": 3, "percentage": 50.0}]\n' if enabled
+                    else b'[{"word": "apple", "count": 3}]\n')
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+    assert calls == ["count", *(["total"] if enabled else []), "filter", "top", "format"]
+    assert saved["counts"] == saved["snapshot"]
+    assert saved["pairs"] == saved["pair_snapshot"]
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("short", [False, True])
+@pytest.mark.parametrize("exclude", [False, True])
+@pytest.mark.parametrize("minimum", [1, 2])
+@pytest.mark.parametrize("top", [1, 20])
+def test_percent_composition(tmp_path, monkeypatch, capsysbinary, output_format, short, exclude, minimum, top):
+    from collections import Counter
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    data = b"a a a APPLE APPLE banana banana 7 7 2026 2026 cherry"
+    path.write_bytes(data)
+    exclusion.write_bytes(b"APPLE\n")
+    # Fixed independent full Counter, and fixed percentages by pre-count exclusions.
+    oracle = {"a": 3, "apple": 2, "banana": 2, "7": 2, "2026": 2, "cherry": 1}
+    for word in (["a", "7"] if short else []) + (["apple"] if exclude else []):
+        del oracle[word]
+    total = {(False, False): 12, (False, True): 10, (True, False): 7, (True, True): 5}[short, exclude]
+    percentage = {12: {3: "25.00", 2: "16.67", 1: "8.33"},
+                  10: {3: "30.00", 2: "20.00", 1: "10.00"},
+                  7: {2: "28.57", 1: "14.29"}, 5: {2: "40.00", 1: "20.00"}}[total]
+    words = sorted(((w, c) for w, c in oracle.items() if c >= minimum),
+                   key=lambda pair: (-pair[1], pair[0]))[:top]
+    expected = ("".join(f"{c}\t{percentage[c]}%\t{w}\n" for w, c in words).encode()
+                if output_format == "text" else
+                (json.dumps([{"word": w, "count": c, "percentage": float(percentage[c])}
+                             for w, c in words]) + "\n").encode())
+    args = [str(path), "--percent", "--format", output_format, "--min-count", str(minimum), "--top", str(top)]
+    if short:
+        args += ["--exclude-short"]
+    if exclude:
+        args += ["--exclude", str(exclusion)]
+    calls, saved = [], {}
+    original_count = cli.count_words
+    original_formatter = getattr(cli, "format_" + output_format)
+
+    def count(tokens, excluded):
+        assert calls == []
+        calls.append("count")
+        assert excluded == (frozenset({"apple"}) if exclude else frozenset())
+        saved["counts"] = original_count(tokens, excluded)
+        assert saved["counts"] == Counter(oracle)
+        saved["snapshot"] = saved["counts"].copy()
+        return saved["counts"]
+
+    def formatter(pairs, *, total):
+        assert calls == ["count"] and total == sum(oracle.values())
+        assert pairs == words
+        calls.append("format")
+        return original_formatter(pairs, total=total)
+
+    monkeypatch.setattr(cli, "count_words", count)
+    monkeypatch.setattr(cli, "format_" + output_format, formatter)
+    result = run_cli_bytes(*args)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+    assert saved["counts"] == saved["snapshot"] and calls == ["count", "format"]
+    assert path.read_bytes() == data and exclusion.read_bytes() == b"APPLE\n"
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("data,expected", [
+    (b"filler " * 31 + b"rare", [("filler", 31, "96.88"), ("rare", 1, "3.13")]),
+    (b"filler " * 19798 + b"boundary " * 201 + b"rare",
+     [("filler", 19798, "98.99"), ("boundary", 201, "1.01"), ("rare", 1, "0.01")]),
+    (b"filler " * 20000 + b"rare", [("filler", 20000, "100.00"), ("rare", 1, "0.00")]),
+    (b"cherry banana apple", [("apple", 1, "33.33"), ("banana", 1, "33.33"), ("cherry", 1, "33.33")]),
+    (b"apple apple apple", [("apple", 3, "100.00")]),
+    ("Straße STRASSE 日本語".encode(), [("strasse", 2, "66.67"), ("日本語", 1, "33.33")]),
+])
+def test_percent_rounding_cli(tmp_path, output_format, data, expected):
+    path = tmp_path / "input.txt"
+    path.write_bytes(data)
+    result = run_cli_bytes(path, "--percent", "--format", output_format)
+    assert (result.returncode, result.stderr) == (0, b"")
+    if output_format == "text":
+        assert result.stdout == "".join(f"{c}\t{p}%\t{w}\n" for w, c, p in expected).encode()
+    else:
+        assert json.loads(result.stdout) == [
+            {"word": w, "count": c, "percentage": float(p)} for w, c, p in expected]
+        assert result.stdout.isascii() and result.stdout.endswith(b"\n")
+        assert result.stdout.count(b"\n") == 1
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("case", ["empty", "separators", "file-excluded", "short-excluded", "min-excluded"])
+def test_percent_empty_cli(tmp_path, monkeypatch, capsysbinary, output_format, case):
+    from wordfreq import __main__ as cli, formatters
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    data = {"empty": b"", "separators": b" \n,.;!\t", "file-excluded": b"APPLE apple",
+            "short-excluded": b"a 7", "min-excluded": b"apple apple banana"}[case]
+    path.write_bytes(data)
+    exclusion.write_bytes(b"APPLE\n")
+    args = [str(path), "--percent", "--format", output_format]
+    if case == "file-excluded":
+        args += ["--exclude", str(exclusion)]
+    elif case == "short-excluded":
+        args += ["--exclude-short"]
+    elif case == "min-excluded":
+        args += ["--min-count", "3"]
+    seen = []
+    original_formatter = getattr(cli, "format_" + output_format)
+
+    def formatter(pairs, *, total):
+        assert pairs == []
+        assert total == (3 if case == "min-excluded" else 0)
+        seen.append(total)
+        return original_formatter(pairs, total=total)
+
+    def forbidden(*args):
+        raise AssertionError("empty CLI results must not call rounding helper")
+
+    monkeypatch.setattr(cli, "format_" + output_format, formatter)
+    monkeypatch.setattr(formatters, "_percentage_hundredths", forbidden)
+    result = run_cli_bytes(*args)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    expected = b"" if output_format == "text" else b"[]\n"
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+    assert seen == [3 if case == "min-excluded" else 0]
+    assert path.read_bytes() == data
+
+
+# Captured from unmodified HEAD 6c2c3c5, 2026-12-03T21:00:11Z.
+# These literals are observations, not expectations generated by formatters.
+PERCENT_OMITTED_CASES = [
+    (b"apple apple banana", "text", None, b"2\tapple\n1\tbanana\n"),
+    (b"apple apple banana", "text", 1, b"2\tapple\n"),
+    (b"apple apple banana", "json", None, b'[{"word": "apple", "count": 2}, {"word": "banana", "count": 1}]\n'),
+    (b"apple apple banana", "json", 1, b'[{"word": "apple", "count": 2}]\n'),
+    (b"bb aa 12", "text", None, b"1\t12\n1\taa\n1\tbb\n"),
+    (b"bb aa 12", "text", 1, b"1\t12\n"),
+    (b"bb aa 12", "json", None, b'[{"word": "12", "count": 1}, {"word": "aa", "count": 1}, {"word": "bb", "count": 1}]\n'),
+    (b"bb aa 12", "json", 1, b'[{"word": "12", "count": 1}]\n'),
+    ("Straße STRASSE 日本語".encode(), "text", None, b"2\tstrasse\n1\t\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\n"),
+    ("Straße STRASSE 日本語".encode(), "text", 1, b"2\tstrasse\n"),
+    ("Straße STRASSE 日本語".encode(), "json", None, b'[{"word": "strasse", "count": 2}, {"word": "\\u65e5\\u672c\\u8a9e", "count": 1}]\n'),
+    ("Straße STRASSE 日本語".encode(), "json", 1, b'[{"word": "strasse", "count": 2}]\n'),
+    (b"", "text", None, b""), (b"", "text", 1, b""),
+    (b"", "json", None, b"[]\n"), (b"", "json", 1, b"[]\n"),
+]
+
+
+@pytest.mark.parametrize("data,output_format,top,expected", PERCENT_OMITTED_CASES)
+def test_percent_omitted_bytes(tmp_path, data, output_format, top, expected):
+    path = tmp_path / "input.txt"
+    path.write_bytes(data)
+    args = [str(path), "--format", output_format]
+    if top is not None:
+        args += ["--top", str(top)]
+    result = run_cli_bytes(*args)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
+PERCENT_OMITTED_FAILURES = [
+    ("missing", 1, b"input.txt: [Errno 2] No such file or directory: 'input.txt'\n"),
+    ("permission-real", 1, b"input.txt: [Errno 13] Permission denied: 'input.txt'\n"),
+    ("permission-injected", 1, b"input.txt: injected permission denied\n"),
+    ("utf8", 1, b"input.txt: 'utf-8' codec can't decode byte 0xff in position 5: invalid start byte\n"),
+    ("no-file", 2, b"wordfreq: error: the following arguments are required: filename\n"),
+    ("extra-file", 2, b"wordfreq: error: unrecognized arguments: extra.txt\n"),
+    ("top-text", 2, b"wordfreq: error: argument --top: invalid int value: 'abc'\n"),
+    ("top-zero", 2, b"wordfreq: error: --top must be >= 1\n"),
+    ("format-xml", 2, b"wordfreq: error: argument --format: invalid choice: 'xml' (choose from 'text', 'json')\n"),
+]
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("case,code,expected", PERCENT_OMITTED_FAILURES)
+def test_percent_omitted_failures(tmp_path, monkeypatch, output_format, case, code, expected):
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"hello\xff" if case == "utf8" else b"apple apple banana")
+    args = ["input.txt", "--format", output_format]
+    if case == "missing":
+        path.unlink()
+    elif case == "no-file":
+        args.remove("input.txt")
+    elif case == "extra-file":
+        args += ["extra.txt"]
+    elif case in ("top-text", "top-zero"):
+        args += ["--top", "abc" if case == "top-text" else "0"]
+    elif case == "format-xml":
+        args[-1] = "xml"
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    mode = path.stat().st_mode if case == "permission-real" else None
+    monkeypatch.chdir(tmp_path)
+    try:
+        if mode is not None:
+            path.chmod(0)
+            try:
+                with path.open("rb"):
+                    pass
+            except PermissionError:
+                pass
+            else:
+                pytest.skip("OS bypasses denial; injected control is separate evidence")
+        if case == "permission-injected":
+            script = '''import builtins, os, sys
+from wordfreq import sources, __main__ as cli
+original = builtins.open
+def denied(name, *args, **kwargs):
+    if not isinstance(name, int) and os.fspath(name) == 'input.txt':
+        raise PermissionError('injected permission denied')
+    return original(name, *args, **kwargs)
+sources.open = denied
+cli.main(sys.argv[1:])
+'''
+            result = subprocess.run([sys.executable, "-c", script, *args], cwd=tmp_path,
+                                    env=env, capture_output=True, timeout=10)
+        else:
+            result = run_cli_bytes(*args, cwd=tmp_path, env=env)
+        stderr = result.stderr
+        if code == 2:
+            usage, separator, diagnostic = stderr.partition(b"wordfreq: error:")
+            assert usage.startswith(b"usage: wordfreq ") and separator
+            stderr = separator + diagnostic
+        assert (result.returncode, result.stdout, stderr) == (code, b"", expected)
+    finally:
+        if mode is not None:
+            path.chmod(mode)
+
+
 @pytest.mark.parametrize("output_format,expected", [
     ("text", b"3\tapple\n2\tbanana\n"),
     ("json", b'[{"word": "apple", "count": 3}, {"word": "banana", "count": 2}]\n'),

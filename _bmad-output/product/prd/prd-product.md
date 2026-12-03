@@ -4,7 +4,7 @@ template: prd
 version: 1.1.0
 status: draft
 created: "2026-12-01"
-updated: "2026-12-03"
+updated: "2026-12-04"
 ---
 
 # wordfreq 既存機能の要求整理
@@ -15,7 +15,7 @@ updated: "2026-12-03"
 - [Vision — 製品の位置付け](#vision)
 - [Users and journeys — 利用者と用途](#users-and-journeys)
 - [Glossary — 用語](#glossary)
-- [Features and requirements — 既存機能 FR-1〜FR-16](#features-and-requirements)
+- [Features and requirements — 既存機能 FR-1〜FR-21](#features-and-requirements)
 - [Rules — 共通規則 RULE-1〜RULE-3](#rules)
 - [Non-goals — 対象外](#non-goals)
 - [MVP scope — 範囲](#mvp-scope)
@@ -29,13 +29,17 @@ updated: "2026-12-03"
 
 依頼者と後続の要求整理担当が、現時点の機能と未決事項を区別して扱えるようにするinitiativeレベルのPRD。目的、利用者、既存機能、共通規則、対象外を記録し、細かな要求、設計、実装手順は決めない。
 
-初版では `README.md`、`pyproject.toml` と `wordfreq/` のコードから既存能力を整理した。版表示の根拠は `_bmad-output/initiative-r-99801ac1/prd/prd-r-99801ac1.md`、除外ファイル機能の根拠は `_bmad-output/initiative-r-f410a419/prd/prd-r-f410a419.md`、短い語の除外と数字算入の根拠は `_bmad-output/initiative-r-6d12270f/prd/prd-r-6d12270f.md`。今回は `_bmad-output/initiative-r-feca686a/prd/prd-r-feca686a.md` と現行コード・READMEを照合し、最小出現回数の絞り込み、上位選択との併用、ヘルプとREADMEの案内を一覧に加える。細かな要求は各変更要求PRDと下位仕様に残す。検証状況はSuccess metrics節を参照し、本工程で機能試験を再実行したとは主張しない。
+初版では `README.md`、`pyproject.toml` と `wordfreq/` のコードから既存能力を整理した。版表示の根拠は `_bmad-output/initiative-r-99801ac1/prd/prd-r-99801ac1.md`、除外ファイル機能の根拠は `_bmad-output/initiative-r-f410a419/prd/prd-r-f410a419.md`、短い語の除外と数字算入の根拠は `_bmad-output/initiative-r-6d12270f/prd/prd-r-6d12270f.md`。前回更新では `_bmad-output/initiative-r-feca686a/prd/prd-r-feca686a.md` と当時のコード・READMEを照合し、最小出現回数の絞り込み、上位選択との併用、ヘルプとREADMEの案内を一覧に加えた。細かな要求は各変更要求PRDと下位仕様に残す。検証状況はSuccess metrics節を参照し、本工程で機能試験を再実行したとは主張しない。
+
+今回の更新は、割合表示の変更要求PRD `_bmad-output/initiative-r-a42f35be/prd/prd-r-a42f35be.md` と現行CLI・出力コード、下位仕様、Phase09検証報告・UATを照合した能力台帳の更新である。割合表示を一覧に加えるが、受入記録の不整合は OQ-5 に残し、合格を代行しない。
 
 ## Vision
 
 `wordfreq` は、今回、受入試験用の既存機能を記録する対象として扱う（OQ-1の回答）。ファイルから語の出現頻度を集計し、上位の語と件数を出力するコマンドライン機能がある。版の確認とその案内、ファイルで指定した語の除外に加え、短い語を除外する機能とヘルプ案内も備える。数字だけの語も集計対象に含める。入力テキスト自体は編集しない。機能の存在は、任意指定・未指定互換の方針の承認を意味しない（OQ-4）。
 
 最小出現回数を指定して頻度結果を絞り込み、その結果から上位の語を選ぶ機能も備える。指定方法はヘルプとREADMEで確認できる。
+
+件数に割合を併記する選択肢も備える。text・jsonの両形式で、数えた全単語の数に対する小数点以下2桁の割合を確認でき、指定しない利用では従来の出力を維持する。
 
 今回の文書化の目的は、既存機能を起点に範囲を共有し、後続工程で根拠のない機能や利用者像が追加されることを防ぐこと。実利用向けの製品企画には広げない。
 
@@ -51,6 +55,8 @@ updated: "2026-12-03"
 
 出現回数の少ない語を除いた結果の確認は FR-13、絞り込み後の上位結果の取得は FR-14 に対応する。指定方法はヘルプ（FR-15）とREADMEの使い方（FR-16）で確認する。
 
+割合表示の有効化、textでの確認、jsonでの取得、未指定時の互換性、help案内は、それぞれ FR-17〜FR-21 に対応する。受入試験の実施者が割合を確認するための能力であり、新しい実利用者像は設定しない。
+
 ## Glossary
 
 | 用語 | この文書での意味 |
@@ -60,6 +66,7 @@ updated: "2026-12-03"
 | 語 | 既存実装が抽出し、大文字・小文字の差を正規化する集計単位。自然言語の形態素と同じとは限らない。 |
 | 頻度結果 | 語とその出現件数の組。 |
 | 最小出現回数 | 結果に残す語の出現件数の下限。最小出現回数の変更要求PRDで定義された条件を指す。 |
+| 割合 | 数えた全単語の出現回数の合計に対する、表示する語の件数の百分率。表示対象の件数だけの合計や語の種類数を分母としない。詳細は割合表示の変更要求PRDと下位仕様に従う。 |
 | 上位結果 | 頻度結果のうち、件数順に選ばれた指定件数以内の組。 |
 | 版表示 | 実行対象のwordfreqの版を示す表示。詳細は変更要求PRDの用語と規則に従う。 |
 | ヘルプ案内 | コマンドラインの選択肢と用途を知らせる説明。 |
@@ -90,6 +97,11 @@ updated: "2026-12-03"
 | FR-14 | 絞り込み後の上位選択 | 最小出現回数で絞った頻度結果から上位結果を得られる。 | `wordfreq/__main__.py`、`wordfreq/aggregator.py`、最小出現回数の変更要求PRDのFeatures and requirements節「上位結果」 |
 | FR-15 | 最小出現回数のヘルプ案内 | ヘルプから最小出現回数の指定方法と用途を確認できる。 | `wordfreq/__main__.py`、最小出現回数の変更要求PRDのFeatures and requirements節「ヘルプ」 |
 | FR-16 | 最小出現回数の使い方案内 | READMEの使い方から最小出現回数の説明と使用例を確認できる。 | `README.md`、最小出現回数の変更要求PRDのFeatures and requirements節「README」 |
+| FR-17 | 割合表示の選択 | コマンドラインで割合表示を有効にできる。 | `wordfreq/__main__.py`、割合表示の変更要求PRDのFeatures and requirements節の要求表の「有効化」 |
+| FR-18 | textでの割合確認 | textの各表示語について、件数に加えて全単語基準・小数点以下2桁の割合を確認できる。 | `wordfreq/__main__.py`、`wordfreq/formatters.py`、割合表示の変更要求PRDのFeatures and requirements節の要求表の「text」 |
+| FR-19 | jsonでの割合取得 | jsonの各表示語について、件数に加えて同じ基準・精度の割合を取得できる。 | `wordfreq/__main__.py`、`wordfreq/formatters.py`、割合表示の変更要求PRDのFeatures and requirements節の要求表の「json」 |
+| FR-20 | 割合未指定時の既存出力維持 | 割合を指定しなければ、同じ入力と既存の指定に対し従来と同じtext・jsonの結果を得られる。 | `wordfreq/__main__.py`、`wordfreq/formatters.py`、割合表示の変更要求PRDのFeatures and requirements節の要求表の「従来と同じ出力」 |
+| FR-21 | 割合表示のヘルプ案内 | ヘルプから割合表示の選択肢と用途を確認できる。 | `wordfreq/__main__.py`、割合表示の変更要求PRDのFeatures and requirements節の要求表の「help」 |
 
 この表の「変更要求PRD」は `_bmad-output/initiative-r-99801ac1/prd/prd-r-99801ac1.md` を指す。新しい製品能力番号は既存番号を維持して追加したもので、参照先の要求番号を置き換えない。版の表示値・一致基準・併用時の優先は同PRDのRules節を参照し、ここで再定義しない。引数の境界条件、失敗時の扱い、取得方式は同変更の仕様・設計に残す。
 
@@ -98,6 +110,8 @@ updated: "2026-12-03"
 「短い語の変更要求PRD」は `_bmad-output/initiative-r-6d12270f/prd/prd-r-6d12270f.md`、下位仕様は `openspec/specs/short-word-filter/spec.md` を指す。固定値2文字と数字算入の個別回答は維持する。文字数・引数・出力・失敗時の詳細はここで再定義しない。下位仕様の省略形シナリオと実装には未解消のずれがあり、Phase06の `06-SOURCE-AUDIT.md` と `06-VERIFICATION.md` が保存済み回答に基づく限定変更を記録している。下位仕様を無条件に実装一致・受入済みとは扱わない。
 
 「最小出現回数の変更要求PRD」は `_bmad-output/initiative-r-feca686a/prd/prd-r-feca686a.md`、下位仕様は `openspec/specs/minimum-count-filter/spec.md` を指す。閾値の包含、既定値、省略時の互換性、下限エラー、上位選択との順序などの詳細は同PRDのRules節と下位仕様に残し、ここでは再定義しない。FR-13〜FR-16の存在は、人間による分類・案内文意の受容やPhase07完了を意味しない。
+
+「割合表示の変更要求PRD」は `_bmad-output/initiative-r-a42f35be/prd/prd-r-a42f35be.md`、下位仕様は `openspec/specs/word-frequency-percentage/spec.md` を指す。分母と小数2桁は同PRDの個別回答で確定済みであり再質問しない。丸め、空結果、列・キー・型、引数の境界、絞り込みとの合成は下位仕様・設計に残し、ここでは再定義しない。FR-17〜FR-21の存在を人間受容やPhase09完了に読み替えない。
 
 ## Rules
 
@@ -113,9 +127,11 @@ updated: "2026-12-03"
 
 ## MVP scope
 
-今回の対象は FR-1〜FR-16 の現状記録と、受入試験用途の検証方針の共有。新規MVPのリリース計画ではない。既存能力の削減や優先順位付けは行わない。可変の最小文字数、数字除外の切替、ストップワード辞書、文字種全般のフィルターは追加対象にしない。短い語の機能についてREADME案内の追加も要求しない。
+今回の対象は FR-1〜FR-21 の現状記録と、受入試験用途の検証方針の共有。新規MVPのリリース計画ではない。既存能力の削減や優先順位付けは行わない。可変の最小文字数、数字除外の切替、ストップワード辞書、文字種全般のフィルターは追加対象にしない。短い語の機能についてREADME案内の追加も要求しない。
 
 実利用向けの企画・初期リリース範囲・時期・優先順位の決定は今回の対象外。このPRDを根拠にリリースを約束しない。
+
+割合以外の統計、新しい出力形式、分母・小数桁数を実行時に選ぶ機能、割合表示のREADME案内追加は要求しない。
 
 ## Success metrics
 
@@ -130,6 +146,10 @@ FR-7〜FR-9の成功判定と、除外指定のない既存利用を悪化させ
 FR-10〜FR-12の成功判定と既存集計を悪化させない指標は、短い語の変更要求PRDのSuccess metrics節とPhase06検証報告（`.planning/phases/06-r-6d12270f-wordfreq-2026/06-VERIFICATION.md`）を参照する。同報告は動作10/10の確認を報告する一方、最終判定は `human_needed`。`06-UAT.md` の6件（任意指定・未指定互換の再確認、要求分類2件、禁止事項確認2件、help・診断の明瞭さ）は未受容のままである。既存Phase04/05の未受容事項とは別に保持し、本更新では解除しない。動作の確認結果を依頼者の承認や新たなOS・Python対応保証へ読み替えない。
 
 FR-13〜FR-16の成功判定と既存結果を悪化させない指標は、最小出現回数の変更要求PRDのSuccess metrics節を参照する。Phase07検証報告（`.planning/phases/07-r-feca686a-wordfreq-min-count-n-n-n-1-n-1-top/07-VERIFICATION.md`）は13/13項目、独立した新機能279ケースの合格を報告し、配布群込み全1067試験の合格は親工程の実行結果として区別している。最終判定は `human_needed`。同じ場所の `07-UAT.md` には未分類edge4件が全件pendingで残り、分類と利用者向け案内の受容は未了である。本更新はそれらや旧Phase04〜06の未受容を解除せず、試験を再実行したとも扱わない。新たなOS・Python対応や配布保証も追加しない。
+
+FR-17〜FR-21の成功判定と対抗指標（割合未指定時の従来出力維持）は、割合表示の変更要求PRDのSuccess metrics節を参照する。Phase09の `.planning/phases/09-r-a42f35be-wordfreq-text-json/09-VERIFICATION.md` は動作truth10/10と親工程の隔離回帰1425件成功を記録するが、本文の最終判定は `human_needed`。本工程で機能試験を再実行した結果ではない。
+
+同検証報告はfrontmatterが `passed`、本文は手動確認7件pendingとしており、同じ場所の `09-UAT.md` も `complete`・7件 `pass` と未受容・停止の本文が併存する。保存回答 `.argonauts-line/framework-answers.json` はmanual-onlyで進め、動作成功と人の受容を分ける指示である。この更新では矛盾を解消したと扱わず、依頼者の受容判断を OQ-5 に残す。過去の人間確認は前のPRのマージ時に見たとの補足もあり、旧Phase04〜07の保存未受容記録を本依頼の停止理由にはしない。一方、本更新から旧記録や OQ-4 の採択を推定・書換えすることもしない。新たなOS・Python対応・配布保証は追加しない。
 
 ## Change boundary
 
@@ -154,3 +174,4 @@ FR-10・FR-12：短い語の除外を任意指定とし、指定しない場合�
 | ID | 問い | 選択肢 | 推奨 | 止まる物 |
 |---|---|---|---|---|
 | OQ-4 | 短い語の除外を任意指定とし、指定しない場合は従来の動作を維持する方針を採用するか。 | 1) 採用する 2) 採用せず方針を見直す | 1) 依頼の「選択肢を足したい」と整合し既存利用も維持するため。ただし未承認。 | FR-10・FR-12の方針確定と受入。現状の機能記録は妨げない。 |
+| OQ-5 | Phase09の割合表示に関する手動確認7件（要求解釈・分類5件と意味付け・保証の宣伝2件）を受容するか。検証報告・UATの合格表示と未受容の本文が不整合のため、依頼者の明示判断を残す。 | 1) 7件を確認して受容する 2) 未受容のまま保留する 3) 修正が必要な項目を補足する | 2) 明示判断まで合格表示だけで受容を推定しないため。 | FR-17〜FR-21の受入と記録整合。判断者は依頼者、再確認は個別回答またはマージ時。機能一覧の更新は妨げない。 |
