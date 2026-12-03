@@ -14,7 +14,7 @@
 | 5. r-f410a419 wordfreq に --exclude FILE の選択肢を足す。FILE には集計から外す単語を1行に1語で書く（空行と # で始まる行は読み飛ばす）。大文字と小文字は区別しない（今の集計と同じく小文字にそろえて比べる）。FILE が無 | 4/4 | In Progress | - |
 | 6. r-6d12270f wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。 | 3/3 | In Progress | - |
 | 7. r-feca686a wordfreq に --min-count N の選択肢を足す。出現回数が N 回より少ない単語を結果から外す（ちょうど N 回の単語は残す）。既定は 1 で、指定しない時の結果は今と同じ。N が 1 より小さい時は、--top と同じく | 0/3 | Planned (execution gated) | - |
-| 9. r-a42f35be wordfreq に、結果の各単語に割合も出す選択肢を足したい。割合を何に対する割合にするか（数えた全単語の数に対してか、表示した単語の回数の合計に対してか）と、小数点以下を何桁まで出すかは、まだ決めていない。text と json のどち | 1/3 | In Progress | - |
+| 9. r-a42f35be wordfreq に、結果の各単語に割合も出す選択肢を足したい。割合を何に対する割合にするか（数えた全単語の数に対してか、表示した単語の回数の合計に対してか）と、小数点以下を何桁まで出すかは、まだ決めていない。text と json のどち | 2/3 | In Progress | - |
 
 ### Phase 4: r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定
 
@@ -102,14 +102,14 @@ Plans:
 **Goal:** wordfreq に、結果の各単語に割合も出す選択肢を足したい。割合を何に対する割合にするか（数えた全単語の数に対してか、表示した単語の回数の合計に対してか）と、小数点以下を何桁まで出すかは、まだ決めていない。text と json のどち
 **Requirements**: REQ-12, REQ-13, REQ-14, REQ-15, REQ-16
 **Depends on:** Phase 7
-**Plans:** 1/3 plans executed — planning only; Phase07 human_needed / formal start gate preserved
+**Plans:** 2/3 plans executed — planning only; Phase07 human_needed / formal start gate preserved
 
 Plans:
 **Wave 1**
 - [x] 09-01-PLAN.md — 編集前bytes oracle、両形式実CLI tracer・共有half-upと全Counter分母
 
 **Wave 2** *(depends on 09-01; shared CLI/tests)*
-- [ ] 09-02-PLAN.md — percent厳密名・旧alias/version/filename文脈の保持と安全な静的help
+- [x] 09-02-PLAN.md — percent厳密名・旧alias/version/filename文脈の保持と安全な静的help
 
 **Wave 3** *(depends on 09-02; shared tests)*
 - [ ] 09-03-PLAN.md — 入力失敗・未指定互換・連続mainと許可済隔離コピーでの全回帰
