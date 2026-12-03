@@ -31,14 +31,20 @@ created: "2026-12-04"
 
 ## Per-Task Verification Map
 
-最終task番号・新selector・Threat Refはplannerが計画と同時に具体化し、未作成試験はWave 0依存と明記する。
+全新symbolは各task冒頭のWave 0で作成予定。各行のrunより先に、対応PLANの同じselectorを使う`--collect-only` commandで収集成功・予定parameter実在を確認する。以下は計画commandであり実行済みではない。全commandの直後のfails_whenはPLANに定義済み。環境は全taskでNO_COLOR=1、FORCE_COLOR除去、PYTHONIOENCODING=utf-8。
 
-| Scope | Requirements | Secure behavior | Type | Existing command target | State |
+| Task ID | Wave | Requirements | Planned run command | Threat Ref | State |
 |---|---|---|---|---|---|
-| count/word純粋段とCLI tracer | REQ-17, REQ-18, REQ-19 | 新リスト・元リスト不変・上位集合保存 | unit/CLI | tests/test_aggregator.py、tests/test_cli.py | 新sort群はW0、pending |
-| 段順・割合・閾値・Unicode | REQ-17, REQ-18, REQ-19 | 分母/丸め/選択集合とbytes維持、一回order合成 | CLI/wiring | tests/test_cli.py、tests/test_formatters.py | 新群とspy更新はW0、pending |
-| 引数/help・入力失敗 | REQ-17, REQ-20 | 不正値/値欠落の終了2、入力非取得、InputError終了1 | CLI/spy | tests/test_cli.py | 新sort群はW0、pending |
-| README既存節追記・両例 | REQ-21 | shellなし、安全なfixture、既存本文/空行保持 | docs/CLI | tests/test_cli.py | 新群はW0、pending |
+| 10-01-01 | 1 | REQ-17/18/19 | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_aggregator.py::test_order_words_contract tests/test_cli.py::test_sort_tracer_outputs tests/test_cli.py::test_sort_omitted_bytes tests/test_cli.py::test_percent_pipeline_wiring tests/test_cli.py::test_min_count_composition -q -p no:cacheprovider` | T-10-01/02/03/SC | W0 new symbols、pending |
+| 10-01-02 | 1 | REQ-17/18/19 | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_aggregator.py::test_order_words_purity_isolation tests/test_cli.py::test_sort_selection_unicode tests/test_cli.py::test_sort_composition tests/test_cli.py::test_min_count_pipeline_wiring -q -p no:cacheprovider` | T-10-01/02/03/SC | W0 new symbols、pending |
+| 10-02-01 | 2 | REQ-20 | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_sort_help_tracer -q -p no:cacheprovider` | T-10-04/SC | W0 new symbol、pending |
+| 10-02-02 | 2 | REQ-17/18/19/20 | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_sort_argument_contract tests/test_cli.py::test_sort_parser_contract tests/test_cli.py::test_sort_help_order tests/test_cli.py::test_sort_input_failures -q -p no:cacheprovider` | T-10-04/05/06/SC | W0 new symbols、pending |
+| 10-03-01 | 3 | REQ-21 | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_sort_readme_tracer tests/test_cli.py::test_readme_exclude_example -q -p no:cacheprovider` | T-10-07/08/SC | W0 new symbol、pending |
+| 10-03-02 | 3 | REQ-17/18/19/20/21 | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_sort_readme_preservation tests/test_cli.py::test_sort_readme_runner_safety tests/test_cli.py::test_sort_consecutive_main -q -p no:cacheprovider` | T-10-07/08/09/SC | W0 new symbols、pending |
+
+追加回帰commandは10-02-02の既存test_percent_argument_tracer、10-03-02の既存percent omitted/failures/consecutiveをprior_verify_commandsから同文継承。最新隔離fullの完全commandは10-03-02、Wave1/2版は10-SOURCE-AUDIT.mdのFRESH-FULLに定義。新mktemp snapshotへ最新source/tests/README/configをcopy/cmpしてからfullを実行し、自作snapshotだけをcleanupする。旧baseline再利用は失敗。fullは長時間gateで、quickの30秒目標とは別。
+
+全27spec scenarioの予定symbol/期待値は10-SOURCE-AUDIT.mdに対応付け済み。E-10-01〜05はすべてunclassified/unresolved/nullのflagged assumption、P-10-01/02はdescriptorless unresolved/flagged-unverified。どれも実試験合格や自動backstop解決へ昇格しない。独立checker/人間受容は後続。
 
 ## Wave 0 Requirements
 
