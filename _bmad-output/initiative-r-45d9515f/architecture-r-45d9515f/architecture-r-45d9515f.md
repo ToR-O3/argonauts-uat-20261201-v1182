@@ -4,11 +4,11 @@ type: architecture-spine
 purpose: build-substrate
 altitude: feature
 paradigm: pipes-and-filters
-scope: FR-101〜FR-104の並び順選択と既存段への接続
+scope: FR-101〜FR-105の並び順選択・利用説明と既存段への接続
 status: final
 created: '2026-12-03'
 updated: '2026-12-03'
-binds: [FR-101, FR-102, FR-103, FR-104, AD-1, AD-2, AD-3, AD-4]
+binds: [FR-101, FR-102, FR-103, FR-104, FR-105, AD-1, AD-2, AD-3, AD-4]
 sources:
   - ../prd/prd-r-45d9515f.md
   - ../../product/architecture-product/architecture-product.md
@@ -20,6 +20,7 @@ sources:
   - ../../../tests/test_cli.py
   - ../../../tests/test_aggregator.py
   - ../../../pyproject.toml
+  - ../../../README.md
 ---
 
 # Architecture Spine — 結果の並び順選択
@@ -51,13 +52,13 @@ sources:
 
 - **Binds:** FR-101〜FR-104、`build_parser`、`main`。
 - **Prevents:** 最後の有効値による先行不正値の救済、下位段の引数検証、入力取得後の失敗、helpとの優先順の相違。
-- **Rule:** `build_parser` は `--sort` を `choices=["count", "word"]`、`default="count"` の単一値storeオプションとして登録する。既存argparseの省略名受付・help処理を維持し、各指定の値をparse時に検証する。値の大文字小文字変換・省略展開・空文字補完はしない。全指定が有効なら最後の値を採用。helpと不正なsort値は左から先に処理されたものが終了する。parse完了後に既存の `top >= 1` 検証を行い、その後だけ入力を取得する。不正値・値欠落はstderr、終了2、結果stdoutなし。sort値不正はtop下限違反より先に通知する。
+- **Rule:** `build_parser` は `--sort` を `choices=["count", "word"]`、`default="count"` の単一値storeオプションとして登録する。既存argparseの省略名受付・help処理を維持し、各指定の値をparse時に検証する。値の大文字小文字変換・省略展開・空文字補完はしない。全指定が有効なら最後の値を採用。helpと不正なsort値は左から先に処理されたものが終了する。ただし `--sort --help` はsortの値欠落として終了2とする。parse中の型・choices違反同士は引数列で先の違反を通知する。parse完了後に既存の `top >= 1` 検証を行い、その後だけ入力を取得する。不正sort値・値欠落はstderrに `argument --sort` とそれぞれ `invalid choice` / `expected one argument` を含め、終了2、結果stdoutなし。sort値不正が優先するのはparse後のtop下限検査に対してであり、先行する型・choices違反を上書きしない。有効sortまたは省略時の入力取得失敗は既存InputError処理（stderr、stdout空、終了1）を維持する。
 
 ### AD-103 — 出力互換性と検証の接続
 
-- **Binds:** FR-101〜FR-104、CLI、formatters、試験。
-- **Prevents:** text/JSON間の集合・順序の差、未指定時の出力変更、helpと処理の乖離。
-- **Rule:** CLIはAD-101の同じ結果リストを既存のtextまたはJSON formatterへ渡し、formatterは再ソートしない。既存の文字列表現、JSONのword/count配列・ASCIIエスケープ・末尾改行、空結果を維持し、新規フィールドを追加しない。helpはcount/word、既定count、頻度順/単語辞書順、上位選択後の並べ替えを説明する。実装工程ではaggregatorの非破壊・選択集合保存を単体試験し、CLI subprocess試験で省略/count/word、両形式、top既定10・同数境界・過大・不正、空結果、Unicode、重複指定・不正値・help順序をspecの期待値と照合する。既存試験も維持する。
+- **Binds:** FR-101〜FR-105、CLI、formatters、README.md、試験。
+- **Prevents:** text/JSON間の集合・順序の差、未指定時の出力変更、help・READMEと処理の乖離、環境由来の検証差。
+- **Rule:** CLIはAD-101の同じ結果リストを既存のtextまたはJSON formatterへ渡し、formatterは再ソートしない。既存の文字列表現、JSONのword/count配列・ASCIIエスケープ・末尾改行、空結果を維持し、新規フィールドを追加しない。helpとREADMEは同じCLI/spec契約を説明し、count/word、既定count、件数降順・同件数なら単語昇順のcount、選択済み単語の辞書順のword、上位選択後の並べ替えを明記する。READMEの既存見出し・説明文・空行を保持し、その後に `## 使い方` を新設して `python -m wordfreq <file> --sort count` と `python -m wordfreq <file> --sort word` のコマンド例を掲載する。実装工程ではaggregatorの非破壊・選択集合保存を単体試験し、CLI subprocess試験で省略/count/word、両形式、top既定10・同数境界・過大・不正、空結果、Unicode、重複指定・不正値・help順序・入力失敗をspecの期待値と照合する。help・引数エラーの文言検証は `NO_COLOR=1`、`FORCE_COLOR` 未設定、非ASCII text出力はUTF-8 stdoutで行う。これは試験条件であり新しい実行機能ではない。README既存本文の保持を比較し、UTF-8入力 `z z a` を用意して各例を実行し、countは `2\tz\n1\ta\n`、wordは `1\ta\n2\tz\n`、stderr空・終了0を確認する。既存試験も維持する。
 
 許可するプロジェクト内依存（実行順ではない）:
 
@@ -88,7 +89,7 @@ flowchart LR
 
 ## Technology Baseline
 
-新規スタック・starter・依存は採用しない。現物 `pyproject.toml` はwordfreq **0.1.0**、実行依存なし、ビルド `setuptools>=61`、開発用pytest未固定。Python対応版・ツール版固定を本機能で追加しない。既存の標準ライブラリargparseと文字列比較を使用する。公式 [argparse](https://docs.python.org/3/library/argparse.html) と [組込み型](https://docs.python.org/3/library/stdtypes.html) を2026-12-03に取得確認した。取得ページの表題3.15.2はプロジェクトの対応版・実行版を意味せず、更新の採択ではない。
+新規スタック・starter・依存は採用しない。現物 `pyproject.toml` はwordfreq **0.1.0**、実行依存なし、ビルド `setuptools>=61`、開発用pytest未固定。Python対応版・ツール版固定を本機能で追加しない。既存の標準ライブラリargparseと文字列比較を使用する。公式 [argparse](https://docs.python.org/3/library/argparse.html) と [組込み型](https://docs.python.org/3/library/stdtypes.html) を2026-12-03の更新時にも取得確認した。公式ページの版表示はプロジェクトの対応版・実行版を意味せず、更新の採択ではない。
 
 ## Capability → Architecture Map
 
@@ -98,14 +99,15 @@ flowchart LR
 | FR-102 word順 | aggregator.order_words、tokenizerは維持 | AD-101、AD-103 |
 | FR-103 top選択の維持 | top_words → order_words | AD-101、AD-103 |
 | FR-104 help | build_parser | AD-102、AD-103 |
+| FR-105 使い方・コマンド例 | README.md、CLI実行照合 | AD-103 |
 | 両形式・空結果・エラー順序 | CLI、formatters、試験 | AD-102、AD-103、親AD-2、親AD-3 |
 
 ## Deferred
 
 - **詳細実装と試験配置:** ヘルパーや試験パラメータ化の細部は実装工程へ。共有API、順序・所有権・非破壊契約は上記で固定済み。具体的な境界の期待値は `openspec/changes/r-45d9515f/specs/result-ordering/spec.md` に従い、再判断しない。内部関数への未検証mode入力は公開CLI契約の対象外で、外部公開する時に契約化する。
-- **配布・環境:** 親の配布/実行環境Deferredを継承。対応Python/OS、CI・厳密版固定・配布先は環境またはリリースを要求化するとき再検討する。
+- **配布・環境:** 親の配布/実行環境Deferredを継承。対応Python/OS、CI・厳密版固定・配布先は環境またはリリースを要求化するとき再検討する。AD-103の再現条件は今回の試験に適用し、このDeferredの対象外とする。
 - **運用・インフラ・性能:** 親のローカル実行を維持。ホスティング、環境分割、監視、認証、性能上限、ストリーミング化はサービス化・大規模入力を要求化する前に判断する。
-- **拡張と文書採用:** 新形式、新入力源、GUI、locale照合は対象外。追加要求時に再検討する。親spine・製品PRD・docs入口は本工程で変更しない。
+- **拡張と文書採用:** 新形式、新入力源、GUI、locale照合は対象外。追加要求時に再検討する。親spine・製品PRD・docs入口は本工程で変更しない。README更新はFR-105として後続実装に含み、文書採用のDeferredへ送らない。
 
 ## Open Questions
 
