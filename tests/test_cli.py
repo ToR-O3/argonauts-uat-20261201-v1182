@@ -201,6 +201,119 @@ def test_min_count_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_f
     assert calls == ["count", "filter", "top"]
 
 
+def _min_count_terminal_main(args, targets, monkeypatch, capsysbinary, *, version=False):
+    """Observe real main while forbidding target I/O and downstream stages."""
+    import builtins
+    from wordfreq import __main__ as cli, sources
+
+    calls = []
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("terminal argv must not acquire files or run the pipeline")
+
+    def guard(original):
+        def observed(name, *args, **kwargs):
+            if not isinstance(name, int) and os.fspath(name) in targets:
+                return forbidden(name, *args, **kwargs)
+            return original(name, *args, **kwargs)
+        return observed
+
+    with monkeypatch.context() as patcher:
+        for source in (cli.FileSource, cli.ExclusionFileSource):
+            patcher.setattr(source, "read_text", forbidden)
+        patcher.setattr(sources.os, "stat", guard(sources.os.stat))
+        patcher.setattr(sources.os, "open", guard(sources.os.open))
+        patcher.setattr(sources, "open", guard(builtins.open), raising=False)
+        for name in ("iter_exclusion_words", "iter_tokens", "filter_short_words",
+                     "count_words", "filter_counts", "top_words", "format_text", "format_json"):
+            patcher.setattr(cli, name, forbidden)
+        if version:
+            patcher.setattr(cli, "build_parser", forbidden)
+        else:
+            patcher.setattr(cli, "resolve_version", forbidden)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert calls == []
+    return caught.value.code, captured.out, captured.err
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_min_count_argument_tracer(tmp_path, monkeypatch, capsysbinary, output_format):
+    path = tmp_path / "missing.txt"
+    args = [str(path), "--min-count", "0", "--format", output_format]
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {str(path)}, monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert observed[:2] == (2, b"")
+    assert b"usage:" in result.stderr
+    assert result.stderr.splitlines()[-1] == b"wordfreq: error: --min-count must be >= 1"
+    assert b"No such file" not in result.stderr
+    assert b"Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("options,reason,no_filename", [
+    (["--min-count", "0"], b"--min-count must be >= 1", False),
+    (["--min-count=-1"], b"--min-count must be >= 1", False),
+    (["--min-count", "-1"], b"--min-count must be >= 1", False),
+    (["--min-count", "abc"], b"--min-count: invalid int value: 'abc'", False),
+    (["--min-count", "1.5"], b"--min-count: invalid int value: '1.5'", False),
+    (["--min-count", ""], b"--min-count: invalid int value: ''", False),
+    (["--min-count"], b"--min-count: expected one argument", False),
+    (["--min-count", "-abc"], b"--min-count: expected one argument", False),
+    (["--min-count=-abc"], b"--min-count: invalid int value: '-abc'", False),
+    (["--min-count", "file.txt"], b"--min-count: invalid int value: 'file.txt'", True),
+])
+def test_min_count_invalid_arguments(tmp_path, monkeypatch, capsysbinary,
+                                     output_format, options, reason, no_filename):
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    path.write_bytes(b"apple apple banana")
+    exclusion.write_bytes(b"banana\n")
+    args = ([] if no_filename else [str(path)]) + [
+        "--format", output_format, "--exclude", str(exclusion), *options]
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {str(path), str(exclusion), "file.txt"},
+                                        monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert observed[:2] == (2, b"")
+    assert b"usage:" in result.stderr
+    diagnostic = b"wordfreq: error: " + (b"argument " if b":" in reason else b"") + reason
+    assert result.stderr.splitlines()[-1] == diagnostic
+    assert result.stderr.count(b"wordfreq: error:") == 1
+    for forbidden in (b"No such file", b"exclusion file:", b"Traceback", b"required: filename"):
+        assert forbidden not in result.stderr
+    assert path.read_bytes() == b"apple apple banana"
+    assert exclusion.read_bytes() == b"banana\n"
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("options,diagnostic", [
+    (["--min-count", "0"], b"--min-count must be >= 1"),
+    (["--top", "0", "--min-count", "0"], b"--top must be >= 1"),
+    (["--min-count", "0", "--top", "0"], b"--top must be >= 1"),
+    (["--top", "0", "--min-count", "abc"], b"argument --min-count: invalid int value: 'abc'"),
+    (["--min-count", "abc", "--top", "xyz"], b"argument --min-count: invalid int value: 'abc'"),
+    (["--top", "xyz", "--min-count", "abc"], b"argument --top: invalid int value: 'xyz'"),
+    (["--min-count", "0", "--exclude="], b"--min-count must be >= 1"),
+])
+def test_min_count_argument_precedence(tmp_path, monkeypatch, capsysbinary,
+                                       output_format, options, diagnostic):
+    path = tmp_path / "missing.txt"
+    args = [str(path), "--format", output_format, *options]
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {str(path), ""}, monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert observed[:2] == (2, b"")
+    errors = [line for line in result.stderr.splitlines() if line.startswith(b"wordfreq: error:")]
+    assert errors == [b"wordfreq: error: " + diagnostic]
+    assert result.stderr.splitlines()[-1] == errors[0]
+    assert b"usage:" in result.stderr
+    for forbidden in (b"No such file", b"exclusion file:", b"Traceback"):
+        assert forbidden not in result.stderr
+
+
 @pytest.mark.parametrize("output_format", ["text", "json"])
 def test_short_input_failure_tracer(tmp_path, output_format):
     path = tmp_path / "invalid.txt"
