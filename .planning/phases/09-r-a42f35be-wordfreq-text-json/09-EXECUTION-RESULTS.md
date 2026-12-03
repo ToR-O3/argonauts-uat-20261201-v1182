@@ -43,5 +43,4 @@
 
 再検証は新しい独立verifierで実施（managed workerのcontinue不可を確認、fresh spawn）。実probe exit0、4fixture契約exit0、named24 passed/1.97秒。前回named24/99/142/8成功と親隔離1425成功ログを区別して照合し、最終reportはhuman_needed / 10/10 / behavior_unverified0、gap解消1/残存0。公式verification.statusの親読戻しもhuman_needed、exit0。全7human_verificationのtest/expectedを09-UAT.mdへ原文のまま保存、全result pending。自動検証は成功、人の受容は未完了。人の確認はマージ時に案内し、このパートで停止する。phase.complete/verify-work/次phase計画/マイルストーン完了/公開は行わない。
 
-remote枝のgit ls-remote結果は空、同headの全状態PR照会は[]で未公開を確認した。最後に指定line checkと作業枝の限定commitを行う。既存dirty config/cache/.argonauts-line/_bmad-outputはstageしない。
-
+remote枝のgit ls-remote結果は空、同headの全状態PR照会は[]で未公開を確認した。指定line checkはexit0、C6/skill_reads/gsd_execution/gsd_commitsのerrors[]、gsd_unpublishedのみ完了時判定のpendingとして返った。作業枝へ限定commit済み、既存dirty config/cache/.argonauts-line/_bmad-outputはstageしない。
