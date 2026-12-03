@@ -28,6 +28,38 @@ def run_cli_bytes(*args, cwd=ROOT, env=None):
     )
 
 
+@pytest.mark.parametrize("columns", ["40", "120"])
+@pytest.mark.parametrize("args,code", [
+    (["--help"], 0), (["-h"], 0), (["--percent", "--help"], 0),
+    (["--help", "--percent"], 0), (["--help", "--percent=1"], 0),
+    (["--help", "--per", "--top", "abc"], 0), (["--per", "--help"], 0),
+    (["--top", "abc", "--help"], 2),
+])
+def test_percent_help(monkeypatch, capsysbinary, columns, args, code):
+    import re
+
+    monkeypatch.setenv("COLUMNS", columns)
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {"missing.txt", "--percent", "--per", ""},
+                                        monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert result.returncode == code
+    if code == 0:
+        assert result.stderr == b""
+        text = " ".join(re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", result.stdout.decode()).split())
+        assert ("show percentage (%) of all counted word occurrences, rounded to 2 decimal places, "
+                "in text and json; omitted: keep existing output") in text
+        assert "%%" not in text
+        for old in ("filename", "--top", "--format", "--min-count N", "--exclude FILE",
+                    "--exclude-short", "--version"):
+            assert old in text
+    else:
+        assert result.stdout == b""
+        assert result.stderr.splitlines()[-1] == (
+            b"wordfreq: error: argument --top: invalid int value: 'abc'")
+    assert b"Traceback" not in result.stdout + result.stderr
+
+
 @pytest.mark.parametrize("output_format", ["text", "json"])
 @pytest.mark.parametrize("options,diagnostic,no_filename", [
     *[([prefix + suffix], "unrecognized arguments: " + prefix + suffix, False)
