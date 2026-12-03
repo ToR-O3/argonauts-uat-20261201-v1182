@@ -19,14 +19,14 @@
 - D-04: aggregatorに純粋関数order_words(pairs: list[tuple[str,int]], mode: str) -> list[tuple[str,int]]を追加。countは入力順を保持、wordは単語キーで昇順。両方新リストを返し、入力リスト・件数を破壊しない。CLIのみtop_words後に一度合成し、段相互import・CLI内ソート・形式別ソートを追加しない。
 
 ### 出力・引数・失敗
-- D-05: textとJSONは同じ選択済みリストを既存formatterへ渡す。textの件数\t単語\n、JSON word/count配列・ASCII escape・末尾改行を維持。空結果はtext空、JSON []\n。新フィールド・順序メタデータを追加しない。既存の他機能も回帰対象とし、従来能力を削除しない。
+- D-05: textとJSONは同じ選択済みリストを既存formatterへ渡す。--percentなしではtextの件数\t単語\n、JSON word/count配列・ASCII escape・末尾改行を維持。空結果はtext空、JSON []\n。--percentありでは既存の件数・百分率・語の列とword・count・percentageキー、丸め・分母を保ち、選択済み集合の並びにだけ--sortを適用する。新フィールド・順序メタデータを追加しない。既存の割合・最小件数仕様の頻度順規範は省略時と--sort count時に適用し、--sort word時は同じ選択集合を語順へ並べる。既存能力を削除しない（回答C-01/C-02、方針E）。
 - D-06: build_parserへchoices=["count","word"],default="count"の単一値storeを登録する。完全一致・大小区別、invalid/WORD/w/空文字/値欠落はstderr引数エラー・stdout空・終了2。argument --sortとinvalid choiceまたはexpected one argumentを含む。各指定を検証し、全部有効な重複指定のみ最後を使う。不正先行を有効後続で救済しない。既存の区別可能なオプション名省略--soを受理し、値省略は受理しない。
 - D-07: parse時の型/choices違反は引数列の左から先を通知し、その後にtop>=1検査、その後のみ入力を読む。不正sortはtop0・不存在入力より優先するが、先行する--top abcや--format xmlに優先しない。有効sort/count/省略時の不存在・不正UTF-8はInputErrorとしてstderr・stdout空・終了1を維持する。
 - D-08: helpと不正sortは左から先が終了。--sort invalid --helpは終了2、--help --sort invalidはhelp・stderr空・終了0、--sort --helpは値欠落・終了2。helpはファイル不要・入力読込なし。
 
 ### 利用説明と検証（REQ-20・REQ-21）
 - D-09: helpには--sort、count/word、既定count、countは件数降順・同件数単語昇順、wordは単語辞書順、top選択後の並べ替えと明記する。
-- D-10: README.mdの既存見出し・説明・間の空行をそのまま保持し、その後に## 使い方を新設。--sort count/wordの説明とpython -m wordfreq <file> --sort countおよびpython -m wordfreq <file> --sort wordを掲載。既定・意味・top選択後も明記し、UTF-8入力z z aでcountは2\tz\n1\ta\n、wordは1\ta\n2\tz\n、stderr空・終了0を実装後に照合する。
+- D-10: README.mdの既存見出し・説明・間の空行をそのまま保持し、既存の## 使い方節へ追記する。同じ見出しを新設しない（回答C-03、方針E）。--sort count/wordの説明とpython -m wordfreq <file> --sort countおよびpython -m wordfreq <file> --sort wordを掲載。既定・意味・top選択後も明記し、UTF-8入力z z aでcountは2\tz\n1\ta\n、wordは1\ta\n2\tz\n、stderr空・終了0を実装後に照合する。
 - D-11: 単体で非破壊・選択集合保存、subprocessで省略/count/word、両形式、top境界、空、Unicode、重複指定、エラー優先、help順序、入力失敗をspec全文のシナリオと照合する。help/エラー文言はNO_COLOR=1かつFORCE_COLOR未設定、非ASCII textはUTF-8 stdout。既存全試験の回帰を確認する。これは再現条件であり新機能ではない。
 - D-12: 新規依存・実行環境固定・配布先・サービス・DB・性能目標を導入しない。親PRD/spineを変更せず、設計・計画の検査を機能試験合格・受入承認と混同しない。FR-101〜105とspecの全シナリオ、AD-101〜103を削減せず引き継ぐ。
 
