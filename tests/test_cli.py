@@ -647,8 +647,20 @@ def test_percent_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_for
         saved["pair_snapshot"] = saved["pairs"].copy()
         return saved["pairs"]
 
-    def formatter(pairs, **kwargs):
+    original_order = cli.order_words
+
+    def order(pairs, mode):
         assert calls[-1] == "top" and pairs is saved["pairs"]
+        assert pairs == saved["pair_snapshot"] and mode == "count"
+        calls.append("order")
+        saved["ordered"] = original_order(pairs, mode)
+        assert saved["ordered"] is not pairs
+        return saved["ordered"]
+
+    monkeypatch.setattr(cli, "order_words", order)
+
+    def formatter(pairs, **kwargs):
+        assert calls[-1] == "order" and pairs is saved["ordered"]
         assert pairs == [("apple", 3)]
         assert kwargs == ({"total": 6} if enabled else {})
         calls.append("format")
@@ -671,7 +683,7 @@ def test_percent_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_for
                     else b'[{"word": "apple", "count": 3}]\n')
     assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
     assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
-    assert calls == ["count", *(["total"] if enabled else []), "filter", "top", "format"]
+    assert calls == ["count", *(["total"] if enabled else []), "filter", "top", "order", "format"]
     assert saved["counts"] == saved["snapshot"]
     assert saved["pairs"] == saved["pair_snapshot"]
 
@@ -1184,10 +1196,23 @@ def test_min_count_composition(tmp_path, monkeypatch, capsysbinary, output_forma
         calls.append("top")
         saved["pairs"] = originals["top_words"](counts, n)
         assert saved["pairs"] == words
+        saved["pair_snapshot"] = saved["pairs"].copy()
         return saved["pairs"]
 
-    def format_pairs(pairs):
+    original_order = cli.order_words
+
+    def order(pairs, mode):
         assert calls[-1] == "top" and pairs is saved["pairs"]
+        assert pairs == saved["pair_snapshot"] and mode == "count"
+        calls.append("order")
+        saved["ordered"] = original_order(pairs, mode)
+        assert saved["ordered"] is not pairs
+        return saved["ordered"]
+
+    monkeypatch.setattr(cli, "order_words", order)
+
+    def format_pairs(pairs):
+        assert calls[-1] == "order" and pairs is saved["ordered"]
         calls.append("format")
         return originals["format_" + output_format](pairs)
 
@@ -1203,7 +1228,8 @@ def test_min_count_composition(tmp_path, monkeypatch, capsysbinary, output_forma
     captured = capsysbinary.readouterr()
     assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
     assert calls == ((["exclude", "exclusions"] if use_exclusion else []) + ["input", "tokens"]
-                     + (["short"] if short_option else []) + ["count", "filter", "top", "format"])
+                     + (["short"] if short_option else []) + ["count", "filter", "top", "order", "format"])
+    assert saved["pairs"] == saved["pair_snapshot"]
     assert saved["counts"] == saved["count_snapshot"]
     assert saved["filtered"] == saved["filter_snapshot"]
     if use_exclusion:

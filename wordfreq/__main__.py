@@ -4,7 +4,7 @@ import errno
 import os
 import sys
 
-from .aggregator import count_words, filter_counts, filter_short_words, top_words
+from .aggregator import count_words, filter_counts, filter_short_words, order_words, top_words
 from .formatters import format_json, format_text
 from .sources import ExclusionFileSource, FileSource, InputError
 from .tokenizer import iter_exclusion_words, iter_tokens
@@ -92,6 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
               "keep count >= N; N must be >= 1; applied before top selection"),
     )
     parser.add_argument("--format", choices=["text", "json"], default="text")
+    parser.add_argument("--sort", choices=["count", "word"], default="count")
     parser.add_argument(
         "--exclude", metavar="FILE", default=None,
         help=("exclude matching words using a UTF-8 file, one entry per line; "
@@ -156,6 +157,7 @@ def main(argv: list[str] | None = None) -> None:
     counts = count_words(tokens, excluded)
     total = sum(counts.values()) if args.percent else None
     pairs = top_words(filter_counts(counts, args.min_count), args.top)
+    pairs = order_words(pairs, args.sort)
     formatter = format_json if args.format == "json" else format_text
     output = formatter(pairs, total=total) if args.percent else formatter(pairs)
     sys.stdout.write(output)

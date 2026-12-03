@@ -26,3 +26,10 @@ def filter_counts(counts: Counter[str], min_count: int) -> Counter[str]:
 def top_words(counts: Counter[str], n: int) -> list[tuple[str, int]]:
     """Return up to n pairs by descending count, then ascending word."""
     return sorted(counts.items(), key=lambda wc: (-wc[1], wc[0]))[:n]
+
+
+def order_words(pairs: list[tuple[str, int]], mode: str) -> list[tuple[str, int]]:
+    """Copy selected pairs, ordering by word only when requested."""
+    if mode == "word":
+        return sorted(pairs, key=lambda pair: pair[0])
+    return list(pairs)
