@@ -85,3 +85,24 @@ The test-oracle correction and late ledger record are NOT the same resolved exec
 
 07-03, full/post-wave build and test, phase security/review/regression/verifier and Phase07 human_needed determination remain unexecuted. STATE/ROADMAP/REQUIREMENTS and all old UAT results remain unchanged. No phase.complete, next phase/step, push/PR/merge. After acknowledgment, re-query safe-resume and fresh plan-index before resuming.
 
+## Resume checkpoint — validate-phase Step 4 (2026-12-03T02:17:32Z)
+
+The latest saved I1 answer acknowledges 07-02 and explicitly permits recording resolved issues within 07-03. Fresh init/index identified only 07-03 incomplete and ready; safe-resume evaluation-scope resolved no matching commits. No duplicate threat IDs; isolation=none/use_worktrees=false; execute:pre and wave:pre hooks empty. No --interactive/--wave/--gaps-only flags were supplied.
+
+07-03 completed all 3 tasks as test-only characterization: 150 added cases, no production edits. Commits 3de18a1 / 0e46528 / 634469a, SUMMARY 352bc5c. Parent independently confirmed all four commits reachable through evaluation-scope and the diff limited to tests/test_cli.py and SUMMARY. Tracer was run and re-run GREEN before matrix expansion. An initial exclusion-directory diagnostic expectation was incorrect in two cases; only test expectations were corrected, recorded in SUMMARY and handled under the saved permission for resolved issues.
+
+Executor focused787/full1067 passed (79.77s/132.14s); parent independently ran py_compile successfully and full1067 passed in73.05s with no skips/xfails. Schema drift block=false; codebase drift skipped with explicit no-structure-md reason. All 3 summaries now exist. The verify:post hook roster requires validate-phase, secure-phase, and UI review before code review/regression/verifier.
+
+Official validate-phase07 was executed through Step3: all 8 tasks and 36 OpenSpec scenarios mapped to actual collected tests; independent full1067 passed in67.85s, including distribution77. Concrete behaviors are covered, but E-07-01/REQ-08, E-07-02/REQ-09, E-07-03/REQ-10 and E-07-04/REQ-11 remain unclassified/unresolved with verification=null; these classification gaps are PARTIAL, not resolved by behavioral test success. No matching saved source question/options exists for the required Step4 selection. This is not an issues_review acknowledgment and cannot be answered by extending the earlier permission.
+
+Official Step4 prompt instruction (verbatim): `Call AskUserQuestion with gap table and options:`
+
+Official options (verbatim, original order):
+1. `Fix all gaps`
+2. `Skip — mark manual-only`
+3. `Cancel`
+
+No recommended choice is specified. Stop awaiting selection without changing VALIDATION draft/nyquist=false/wave0=false or any gap's classification/null fields. Security review, code review, regression-specific gate and phase verifier remain unexecuted; Phase07 human_needed is not yet determined. Phase06 six pending and Phase04/05 human_needed are unchanged. STATE/ROADMAP/REQUIREMENTS and old UAT results remain unchanged. No phase.complete, next phase/step, push/PR/merge.
+
+Required line check returned exit0: enforce errors empty, official completeness3/3 summaries, verification status missing warning, gsd_unpublished pending until task completion. This is a checkpoint, not verified phase completion.
+
