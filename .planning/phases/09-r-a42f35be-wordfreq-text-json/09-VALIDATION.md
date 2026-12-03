@@ -1,7 +1,7 @@
 ---
 phase: "09"
 slug: "r-a42f35be-wordfreq-text-json"
-status: draft
+status: validated
 nyquist_compliant: false
 wave_0_complete: false
 created: "2026-12-04"
@@ -9,7 +9,7 @@ created: "2026-12-04"
 
 # Phase 09 — Validation Strategy
 
-計画段階の検証契約。新機能の合格ではない。task ID・wave・threatは09-01〜03 PLANと同期済み。status=draft / nyquist_compliant=false / wave_0_complete=falseを維持する。
+実行後Nyquist監査（partial）。全6 taskに実在する自動試験とGREENの記録を照合した。I1最新回答「Skip — mark manual-only」に従いedge5・prohibition2を未受容の手動確認へ残す。status=validatedは監査完了を表し、nyquist_compliant=falseを維持する。動作試験成功と人間受容は別。
 
 ## Execution Preconditions / Preserved Flags
 
@@ -44,12 +44,12 @@ percent集約回帰、各waveの隔離focused、および09-03-02で必須の隔
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---|---|---|---|---|---|---|---|---|---|
-|09-01-01|09-01|1|REQ-12/13/14/15|T-09-01/02|編集前oracleを先に固定、全Counter分母の両形式実CLI|CLI/unit|`PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_percent_omitted_bytes tests/test_cli.py::test_percent_omitted_failures tests/test_cli.py::test_percent_tracer_outputs -q -p no:cacheprovider`|既存file、新node未作成|pending|
-|09-01-02|09-01|1|REQ-13/14/15|T-09-01/02|共有half-up、空pairs除算0、非破壊、min-count/top前N|unit/CLI|`PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_formatters.py tests/test_cli.py -k 'percent_formatter_contract or percent_rounding_helper or percent_empty_without_helper or percent_denominator or percent_pipeline_wiring or percent_composition or percent_rounding_cli or percent_empty_cli or percent_omitted_bytes' -q -p no:cacheprovider`|既存file、新node未作成|pending|
-|09-02-01|09-02|2|REQ-12/15|T-09-03|新prefix拒否・旧alias/版/--/FILE値文脈保持、取得前終了|CLI|`PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_percent_argument_tracer tests/test_cli.py::test_percent_arguments tests/test_cli.py::test_percent_aliases_and_context tests/test_cli.py::test_percent_parser_contract -q -p no:cacheprovider`|既存file、新node未作成|pending|
-|09-02-02|09-02|2|REQ-16|T-09-04|静的help、入力/版/下流取得0、%展開安全|CLI|`PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_percent_help -q -p no:cacheprovider`|既存file、新node未作成|pending|
-|09-03-01|09-03|3|REQ-12/15|T-09-05|入力1/除外2・旧診断bytes・失敗後下流0|CLI|`PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_percent_input_failure_tracer tests/test_cli.py::test_percent_failures -q -p no:cacheprovider`|既存file、新node未作成|pending|
-|09-03-02|09-03|3|REQ-12〜16|T-09-06/SC|旧oracle/連続main/隔離全回帰、既存限定build承認照合|regression|`PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_percent_omitted_bytes tests/test_cli.py::test_percent_omitted_failures tests/test_cli.py::test_percent_consecutive_main -q -p no:cacheprovider`、隔離focused/fullはPLAN原文|既存file、新node未作成|pending|
+|09-01-01|09-01|1|REQ-12/13/14/15|T-09-01/02|編集前oracleを先に固定、全Counter分母の両形式実CLI|CLI/unit|`PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_percent_omitted_bytes tests/test_cli.py::test_percent_omitted_failures tests/test_cli.py::test_percent_tracer_outputs -q -p no:cacheprovider`|実在named node、09-01〜03 SUMMARY照合済み|COVERED / GREEN|
+|09-01-02|09-01|1|REQ-13/14/15|T-09-01/02|共有half-up、空pairs除算0、非破壊、min-count/top前N|unit/CLI|`PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_formatters.py tests/test_cli.py -k 'percent_formatter_contract or percent_rounding_helper or percent_empty_without_helper or percent_denominator or percent_pipeline_wiring or percent_composition or percent_rounding_cli or percent_empty_cli or percent_omitted_bytes' -q -p no:cacheprovider`|実在named node、09-01〜03 SUMMARY照合済み|COVERED / GREEN|
+|09-02-01|09-02|2|REQ-12/15|T-09-03|新prefix拒否・旧alias/版/--/FILE値文脈保持、取得前終了|CLI|`PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_percent_argument_tracer tests/test_cli.py::test_percent_arguments tests/test_cli.py::test_percent_aliases_and_context tests/test_cli.py::test_percent_parser_contract -q -p no:cacheprovider`|実在named node、09-01〜03 SUMMARY照合済み|COVERED / GREEN|
+|09-02-02|09-02|2|REQ-16|T-09-04|静的help、入力/版/下流取得0、%展開安全|CLI|`PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_percent_help -q -p no:cacheprovider`|実在named node、09-01〜03 SUMMARY照合済み|COVERED / GREEN|
+|09-03-01|09-03|3|REQ-12/15|T-09-05|入力1/除外2・旧診断bytes・失敗後下流0|CLI|`PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_percent_input_failure_tracer tests/test_cli.py::test_percent_failures -q -p no:cacheprovider`|実在named node、09-01〜03 SUMMARY照合済み|COVERED / GREEN|
+|09-03-02|09-03|3|REQ-12〜16|T-09-06/SC|旧oracle/連続main/隔離全回帰、既存限定build承認照合|regression|`PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_cli.py::test_percent_omitted_bytes tests/test_cli.py::test_percent_omitted_failures tests/test_cli.py::test_percent_consecutive_main -q -p no:cacheprovider`、隔離focused/fullはPLAN原文|実在named node、09-01〜03 SUMMARY照合済み|COVERED / GREEN|
 
 ## Wave 0 Requirements
 
@@ -60,7 +60,19 @@ percent集約回帰、各waveの隔離focused、および09-03-02で必須の隔
 
 ## Manual-Only Verifications
 
-基本の受入挙動は自動化可能。実読取不可の環境が権限を迂回する場合はskipと注入対照を区別し、未確認を受入成功に置換しない。Phase07のhuman_needed/記録差分は本計画で解除しない。
+公式 Step4の source.question=`Present Gap Plan`、source.options=`[Fix all gaps, Skip — mark manual-only, Cancel]` とframework_answersの最新原記録が一致。choice=2、source_answer=`Skip — mark manual-only`。指示Q2（方針A）に従い以下7項目をmanual-onlyへ移し、分類・解消・受容とは扱わない。
+
+|ID|対象|維持する状態|手動確認|
+|---|---|---|---|
+|E-09-01|REQ-12参照のみの要求文|unclassified/unresolved/null|原要求のedge解釈・分類を人が確認|
+|E-09-02|REQ-13参照のみの要求文|unclassified/unresolved/null|同上|
+|E-09-03|REQ-14参照のみの要求文|unclassified/unresolved/null|同上|
+|E-09-04|REQ-15参照のみの要求文|unclassified/unresolved/null|同上|
+|E-09-05|REQ-16参照のみの要求文|unclassified/unresolved/null|同上|
+|P-09-01|割合の意味付けについての文言上の禁止|descriptor-less / unverified / flagged / tier=null|誤った確率・意味的重要度の宣伝がないか人が確認|
+|P-09-02|保証の宣伝についての文言上の禁止|descriptor-less / unverified / flagged / tier=null|未承認の対応・配布・受容保証を宣伝していないか人が確認|
+
+動作の自動試験成功は人の受容ではない。Phase07のhuman_needed/現在stale差分、旧UAT/A1/OQ-4は解除しない。実読取不可の権限試験と注入対照は区別し、skipを成功にしない。最新回答の進行許可は手動項目の受容ではない。
 
 ## Validation Sign-Off
 
@@ -73,3 +85,11 @@ percent集約回帰、各waveの隔離focused、および09-03-02で必須の隔
 - [ ] nyquist_compliantは実行/監査後のみtrue
 
 **Approval:** pending
+
+## Validation Audit 2026-12-03
+
+| Metric | Count |
+|---|---|
+| Gaps found | 7 |
+| Resolved | 0 |
+| Escalated | 7 |

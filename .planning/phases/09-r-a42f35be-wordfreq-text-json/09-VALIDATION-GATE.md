@@ -6,6 +6,10 @@
 
 開始根拠は `.argonauts-line/framework-answers.json` の最新原回答。公式開始質問と2選択肢の一致を読取り照合し、choice 1「未受容を残して明示着手許可」を採用した。Phase07保存human_needed/現在stale差分、旧UAT/A1/OQ-4を受容に変えていない。
 
+## Resume disposition (current)
+
+framework_answersの最新回答は、上記公式source.question/optionsと一致し、choice=2 / source_answer=`Skip — mark manual-only`。Q2方針Aに従いE-09-01〜05とP-09-01/02をmanual-onlyへ記録し、公式Step6へ再開した。原要求/分類/禁止事項の受容は行わない。09-VALIDATIONのstatus=validated / nyquist=false（partial）を維持し、secure-phase以降を順番に実行する。以下の停止記述は前回時点の履歴である。
+
 ## Official workflow position
 
 `gsd-core/workflows/execute-phase/steps/verify-phase-goal.md` の verify_post_security_gate → active nyquist step → `gsd-validate-phase 09`。
