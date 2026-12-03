@@ -14,6 +14,60 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize("output_format,expected", [
+    ("text", b"3\ty\n4\tz\n"),
+    ("json", b'[{"word": "y", "count": 3}, {"word": "z", "count": 4}]\n'),
+])
+def test_sort_tracer_outputs(tmp_path, output_format, expected):
+    path = tmp_path / "input.txt"
+    data = b"a b b y y y z z z z"
+    path.write_bytes(data)
+    result = run_cli_bytes(path, "--top", "2", "--sort", "word",
+                           "--format", output_format, env=_sort_env())
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
+def _sort_env():
+    env = os.environ.copy()
+    env.update(NO_COLOR="1", PYTHONIOENCODING="utf-8")
+    env.pop("FORCE_COLOR", None)
+    return env
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("percent", [False, True])
+@pytest.mark.parametrize("data,options,plain_text,percent_text,plain_json,percent_json", [
+    ("z z z b b a a", [], b"3\tz\n2\ta\n2\tb\n",
+     b"3\t42.86%\tz\n2\t28.57%\ta\n2\t28.57%\tb\n",
+     b'[{"word": "z", "count": 3}, {"word": "a", "count": 2}, {"word": "b", "count": 2}]\n',
+     b'[{"word": "z", "count": 3, "percentage": 42.86}, {"word": "a", "count": 2, "percentage": 28.57}, {"word": "b", "count": 2, "percentage": 28.57}]\n'),
+    ("", [], b"", b"", b"[]\n", b"[]\n"),
+    ("é é Z", [], "2\té\n1\tz\n".encode(), "2\t66.67%\té\n1\t33.33%\tz\n".encode(),
+     b'[{"word": "\\u00e9", "count": 2}, {"word": "z", "count": 1}]\n',
+     b'[{"word": "\\u00e9", "count": 2, "percentage": 66.67}, {"word": "z", "count": 1, "percentage": 33.33}]\n'),
+    ("a a zzz zzz zzz bee bee apple apple rare", ["--exclude-short", "--min-count", "2", "--top", "1", "--exclude"],
+     b"3\tzzz\n", b"3\t50.00%\tzzz\n", b'[{"word": "zzz", "count": 3}]\n',
+     b'[{"word": "zzz", "count": 3, "percentage": 50.0}]\n'),
+])
+def test_sort_omitted_bytes(tmp_path, output_format, percent, data, options,
+                            plain_text, percent_text, plain_json, percent_json):
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    path.write_bytes(data.encode("utf-8"))
+    exclusion.write_bytes(b"APPLE\n")
+    args = [str(path), "--format", output_format, *options]
+    if options and options[-1] == "--exclude":
+        args.append(str(exclusion))
+    if percent:
+        args.append("--percent")
+    expected = ((percent_json if percent else plain_json) if output_format == "json"
+                else (percent_text if percent else plain_text))
+    result = run_cli_bytes(*args, env=_sort_env())
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data.encode("utf-8")
+    assert exclusion.read_bytes() == b"APPLE\n"
+
+
 def run_cli(*args):
     return subprocess.run(
         [sys.executable, "-m", "wordfreq", *map(str, args)],

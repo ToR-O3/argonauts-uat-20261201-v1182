@@ -267,6 +267,23 @@ def test_top_words_handles_result_limits_and_empty_input():
     assert top_words(Counter(), 10) == []
 
 
+@pytest.mark.parametrize("mode,expected", [
+    ("count", [("z", 1), ("a", 3), ("b", 2)]),
+    ("word", [("a", 3), ("b", 2), ("z", 1)]),
+])
+def test_order_words_contract(mode, expected):
+    from wordfreq import aggregator
+
+    order = getattr(aggregator, "order_words", None)
+    assert callable(order), "order_words is required"
+    pairs = [("z", 1), ("a", 3), ("b", 2)]
+    snapshot = pairs.copy()
+    result = order(pairs, mode)
+    assert isinstance(result, list) and result is not pairs
+    assert result == expected
+    assert pairs == snapshot
+
+
 def test_top_words_preserves_large_integer_counts():
     from wordfreq.aggregator import top_words
 
