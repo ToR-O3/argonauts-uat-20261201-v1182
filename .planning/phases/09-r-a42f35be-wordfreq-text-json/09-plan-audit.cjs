@@ -1,5 +1,6 @@
 'use strict';
-// Planning-only, read-only validation. Never invokes pytest or product code.
+// Read-only plan validation, preserving draft and executed lifecycle evidence.
+// Never invokes pytest or product code; execution evidence is audited separately.
 const fs = require('node:fs');
 const path = require('node:path');
 const cp = require('node:child_process');
@@ -36,7 +37,7 @@ for (let i=0;i<plans.length;i++) {
       assert(m[1].trim()); assert(m[2].trim());
       const r=cp.spawnSync('bash',['-n'],{input:m[1],encoding:'utf8'});
       assert.equal(r.status,0,r.stderr);
-      commands.push({task:id,command:m[1],shellSyntax:'bash-n exit 0',targetValidation:m[1].includes('::test_percent')||m[1].includes('-k ')?'unvalidatable: new tests not implemented':'prior_verify_commands'});
+      commands.push({task:id,command:m[1],shellSyntax:'bash-n exit 0',targetValidation:m[1].includes('::test_percent')||m[1].includes('-k ')?'not-executed: named targets require separate runtime evidence':'prior_verify_commands'});
     }
     assert.equal((t[2].match(/<automated>/g)||[]).length,(t[2].match(/<fails_when>/g)||[]).length);
   }
@@ -92,7 +93,20 @@ assert.equal(20000+1,20001);
 const validation=fs.readFileSync(path.join(dir,'09-VALIDATION.md'),'utf8');
 for(const id of taskIds) assert(validation.includes('|'+id+'|'));
 assert(validation.includes('nyquist_compliant: false'));
-assert(validation.includes('wave_0_complete: false'));
+const validationStatus = /^status: (\S+)$/m.exec(validation)?.[1];
+const auditedExecution = validationStatus === 'validated';
+assert(['draft', 'validated'].includes(validationStatus), 'unknown validation lifecycle');
+if (auditedExecution) {
+  // An accurate completed state must not be reverted just to pass a planning check.
+  for (const name of names) {
+    const summary = path.join(dir, name.replace('-PLAN.md', '-SUMMARY.md'));
+    assert(fs.existsSync(summary), 'validated phase missing summary: ' + summary);
+    assert(/^status: complete$/m.test(fs.readFileSync(summary, 'utf8')),
+      'validated phase has incomplete summary: ' + summary);
+  }
+}
+assert(new RegExp('^wave_0_complete: ' + auditedExecution + '$', 'm').test(validation),
+  'wave_0_complete must match the validation lifecycle');
 const calibration=node([cli,'query','estimate-calibration']);
 assert.equal(calibration.status,0);
 const cal=JSON.parse(calibration.stdout);
@@ -101,4 +115,4 @@ for(let i=0;i<plans.length;i++) {
   assert(plans[i].includes('tokens: '+rawTokens[i]*cal.factor));
   assert(plans[i].includes('confidence: '+cal.confidence));
 }
-console.log(JSON.stringify({planningOnly:true,plans:names.length,tasks:taskIds,waves:[1,2,3],threatIds,commands,trackedExistingSource:existing,edge:{surfaced:edge.items.length,authoredFlagged:edge.items.length,resolved:0},prohibitions:{raw,projections,dispositions},api:apiResult,assumptionDelta:deltaResult,schema:{detected:schemaMatches.length>0,matches:schemaMatches},scenarios,scenarioCoverage:scenarios.length,recipeSyntax:'bash-n exit 0',calibration:cal,estimates:rawTokens.map(n=>({raw:n,tokens:n*cal.factor})),prohibitionRecall:{raw:5*10,kept:projections.length,dropped:5*10-projections.length}},null,2));
+console.log(JSON.stringify({planningOnly:!auditedExecution,validationStatus,behaviorExecutionAudited:false,plans:names.length,tasks:taskIds,waves:[1,2,3],threatIds,commands,trackedExistingSource:existing,edge:{surfaced:edge.items.length,authoredFlagged:edge.items.length,resolved:0},prohibitions:{raw,projections,dispositions},api:apiResult,assumptionDelta:deltaResult,schema:{detected:schemaMatches.length>0,matches:schemaMatches},scenarios,scenarioCoverage:scenarios.length,recipeSyntax:'bash-n exit 0',calibration:cal,estimates:rawTokens.map(n=>({raw:n,tokens:n*cal.factor})),prohibitionRecall:{raw:5*10,kept:projections.length,dropped:5*10-projections.length}},null,2));
