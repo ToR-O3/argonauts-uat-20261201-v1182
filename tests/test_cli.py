@@ -28,6 +28,200 @@ def run_cli_bytes(*args, cwd=ROOT, env=None):
     )
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("options,diagnostic,no_filename", [
+    *[([prefix + suffix], "unrecognized arguments: " + prefix + suffix, False)
+      for prefix in ("--p", "--pe", "--per", "--perc", "--perce", "--percen")
+      for suffix in ("", "=1", "=value")],
+    (["--percent=1"], "argument --percent: ignored explicit argument '1'", False),
+    (["--percent=value"], "argument --percent: ignored explicit argument 'value'", False),
+    (["--percent"], "the following arguments are required: filename", True),
+    (["--percent", "extra.txt"], "unrecognized arguments: extra.txt", False),
+    (["--percent", "1"], "unrecognized arguments: 1", False),
+    (["--percent", "--top", "abc"], "argument --top: invalid int value: 'abc'", False),
+    (["--percent", "--top", "0"], "--top must be >= 1", False),
+    (["--percent", "--top", "-1"], "--top must be >= 1", False),
+    (["--percent", "--format", "xml"],
+     "argument --format: invalid choice: 'xml' (choose from 'text', 'json')", False),
+    (["--percent", "--min-count", "abc"], "argument --min-count: invalid int value: 'abc'", False),
+    (["--percent", "--min-count", "0"], "--min-count must be >= 1", False),
+    (["--percent", "--min-count=-1"], "--min-count must be >= 1", False),
+    (["--percent", "--min-count"], "argument --min-count: expected one argument", False),
+    (["--percent", "--exclude="], "--exclude requires a non-empty FILE", False),
+    (["--percent", "--exclude"], "argument --exclude: expected one argument", False),
+    (["--exclude", "--percent"], "argument --exclude: expected one argument", False),
+    (["--percent", "--top", "0", "--min-count", "0"], "--top must be >= 1", False),
+    (["--percent", "--top", "0", "--min-count", "abc"],
+     "argument --min-count: invalid int value: 'abc'", False),
+    (["--percent", "--min-count", "0", "--exclude="], "--min-count must be >= 1", False),
+])
+def test_percent_arguments(tmp_path, monkeypatch, capsysbinary,
+                           output_format, options, diagnostic, no_filename):
+    path = tmp_path / "missing.txt"
+    args = ([] if no_filename else [str(path)]) + ["--format", output_format, *options]
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {str(path), "extra.txt", ""}, monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert observed[:2] == (2, b"")
+    assert result.stderr.splitlines()[-1] == b"wordfreq: error: " + diagnostic.encode()
+    assert result.stderr.count(b"wordfreq: error:") == 1
+    assert b"usage:" in result.stderr
+    for forbidden in (b"No such file", b"exclusion file:", b"Traceback"):
+        assert forbidden not in result.stderr
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("case", [
+    "--t", "--to", "--f", "--fo", "--for", "--form", "--forma",
+    "--m", "--mi", "--min", "--min-c", "--exclude-s", "--exclude", "--ex",
+    "before", "after", "repeat", "filename-percent", "filename-prefix", "filename-value",
+    "exclude-value", "version", "filename-version",
+])
+def test_percent_aliases_and_context(tmp_path, monkeypatch, capsysbinary, output_format, enabled, case):
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    data = b"apple apple banana"
+    path.write_bytes(data)
+    exclusion.write_bytes(b"banana\n")
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+    flags = ["--percent"] if enabled else []
+    args = [str(path), "--format", output_format, *flags]
+    selected = [("apple", 2), ("banana", 1)]
+    total = 3
+    if case in ("--t", "--to"):
+        args += [case, "1"]
+        selected = [("apple", 2)]
+    elif case in ("--f", "--fo", "--for", "--form", "--forma"):
+        args = [str(path), case, output_format, *flags]
+    elif case in ("--m", "--mi", "--min", "--min-c"):
+        args += [case, "2"]
+        selected = [("apple", 2)]
+    elif case == "--exclude-s":
+        args += [case]
+    elif case == "--exclude":
+        args += [case, str(exclusion)]
+        selected, total = [("apple", 2)], 2
+    elif case == "--ex":
+        args += [case]
+        result = run_cli_bytes(*args)
+        observed = _min_count_terminal_main(args, {str(path), str(exclusion)}, monkeypatch, capsysbinary)
+        assert observed == (result.returncode, result.stdout, result.stderr)
+        assert observed[:2] == (2, b"")
+        assert result.stderr.splitlines()[-1] == (
+            b"wordfreq: error: ambiguous option: --ex could match --exclude, --exclude-short")
+        return
+    elif case in ("before", "after", "repeat"):
+        # These controls explicitly enable the flag, independent of the alias axis.
+        enabled = True
+        args = (["--percent", str(path)] if case == "before" else [str(path), "--percent"])
+        args += ["--format", output_format]
+        if case == "repeat":
+            args += ["--percent", "--percent"]
+    elif case.startswith("filename-"):
+        name = {"filename-percent": "--percent", "filename-prefix": "--per",
+                "filename-value": "--percent=1", "filename-version": "--version"}[case]
+        (tmp_path / name).write_bytes(data)
+        args = ["--format", output_format, *flags, "--", name]
+        # Special names are values after --, never implicit flag activation.
+    elif case == "exclude-value":
+        (tmp_path / "--percent").write_bytes(b"banana\n")
+        args += ["--exclude=--percent"]
+        selected, total = [("apple", 2)], 2
+    elif case == "version":
+        for token in ("--percent", "--percent=1", "--percent=value",
+                      "--p", "--pe", "--per", "--perc", "--perce", "--percen",
+                      "--p=1", "--pe=1", "--per=1", "--perc=1", "--perce=1", "--percen=1"):
+            for companion in ([token], [token, "--help"]):
+                for argv in (["--version", *companion], [*companion, "--version"]):
+                    result = run_cli_bytes(*argv)
+                    observed = _min_count_terminal_main(argv, {str(path), str(exclusion)},
+                                                        monkeypatch, capsysbinary, version=True)
+                    assert observed == (result.returncode, result.stdout, result.stderr)
+                    assert observed == (0, b"wordfreq 0.1.0\n", b"")
+        return
+
+    result = run_cli_bytes(*args, cwd=tmp_path, env=env)
+    with monkeypatch.context() as patcher:
+        patcher.chdir(tmp_path)
+
+        def forbidden():
+            raise AssertionError("non-version context must not obtain metadata")
+
+        patcher.setattr(cli, "resolve_version", forbidden)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (
+        result.returncode, result.stdout, result.stderr)
+    assert (result.returncode, result.stderr) == (0, b"")
+    percentages = {"apple": ("100.00" if total == 2 else "66.67"), "banana": "33.33"}
+    if output_format == "text":
+        expected = "".join(f"{count}\t" + (percentages[word] + "%\t" if enabled else "")
+                           + word + "\n" for word, count in selected).encode()
+        assert result.stdout == expected
+    else:
+        expected = [dict(word=word, count=count,
+                         **({"percentage": float(percentages[word])} if enabled else {}))
+                    for word, count in selected]
+        assert json.loads(result.stdout) == expected
+    assert path.read_bytes() == data
+    assert exclusion.read_bytes() == b"banana\n"
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_percent_parser_contract(tmp_path, monkeypatch, capsysbinary, enabled):
+    from wordfreq import __main__ as cli
+
+    parser = cli.build_parser()
+    assert parser.allow_abbrev is True
+    assert parser.parse_args(["input.txt"]).percent is False
+    assert parser.parse_args(["input.txt", "--percent"]).percent is True
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple banana")
+    original_parse, original_build = parser.parse_args, cli.build_parser
+    calls = []
+
+    def parse(args):
+        calls.append("parse")
+        return original_parse(args)
+
+    def build():
+        calls.append("build")
+        return parser
+
+    assert callable(original_build)
+    monkeypatch.setattr(parser, "parse_args", parse)
+    monkeypatch.setattr(cli, "build_parser", build)
+    args = [str(path), "--to", "1", *(["--percent"] if enabled else [])]
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    expected = b"2\t66.67%\tapple\n" if enabled else b"2\tapple\n"
+    assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+    assert calls == ["build", "parse"]
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_percent_argument_tracer(tmp_path, monkeypatch, capsysbinary, output_format):
+    path = tmp_path / "missing.txt"
+    args = [str(path), "--per", "--format", output_format]
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {str(path)}, monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert observed[:2] == (2, b"")
+    assert result.stderr.splitlines()[-1] == b"wordfreq: error: unrecognized arguments: --per"
+    assert b"No such file" not in result.stderr
+    assert b"Traceback" not in result.stderr
+    path.write_bytes(b"apple apple banana")
+    control = run_cli_bytes(path, "--percent", "--to", "1", "--fo", output_format)
+    expected = (b"2\t66.67%\tapple\n" if output_format == "text" else
+                b'[{"word": "apple", "count": 2, "percentage": 66.67}]\n')
+    assert (control.returncode, control.stdout, control.stderr) == (0, expected, b"")
+
+
 @pytest.mark.parametrize("output_format", [None, "text", "json"])
 def test_percent_tracer_outputs(tmp_path, output_format):
     path = tmp_path / "input.txt"
