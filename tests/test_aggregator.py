@@ -284,6 +284,52 @@ def test_order_words_contract(mode, expected):
     assert pairs == snapshot
 
 
+@pytest.mark.parametrize("mode", ["count", "word"])
+@pytest.mark.parametrize("pairs,word_order", [
+    ([], []),
+    ([("only", 9)], [("only", 9)]),
+    ([("z", 1), ("a", 5), ("b", 2), ("a", 5)],
+     [("a", 5), ("a", 5), ("b", 2), ("z", 1)]),
+    ([("é", 2), ("2", 3), ("_a", 4), ("10", 1), ("z", 7), ("e\u0301", 8)],
+     [("10", 1), ("2", 3), ("_a", 4), ("e\u0301", 8), ("z", 7), ("é", 2)]),
+    ([("z", 10**100), ("a", 10**100 + 1)], [("a", 10**100 + 1), ("z", 10**100)]),
+])
+def test_order_words_purity_isolation(monkeypatch, capsys, mode, pairs, word_order):
+    import builtins
+    import io
+    import sys
+    from wordfreq.aggregator import order_words
+
+    snapshot = pairs.copy()
+    counts = Counter(dict(pairs))
+    count_snapshot = counts.copy()
+    other = [("unrelated", 17)]
+    calls = []
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("ordering must not perform I/O")
+
+    with monkeypatch.context() as patcher:
+        for owner, name in ((builtins, "open"), (io, "open"), (builtins, "input"),
+                            (builtins, "print"), (sys.stdout, "write"), (sys.stderr, "write")):
+            patcher.setattr(owner, name, forbidden)
+        result = order_words(pairs, mode)
+        again = order_words(pairs, mode)
+        assert type(result) is list and result is not pairs and again is not result
+        assert result == (word_order if mode == "word" else snapshot)
+        assert Counter(result) == Counter(snapshot)
+        assert order_words(other, mode) == [("unrelated", 17)]
+        result.append(("caller", 42))
+        assert pairs == snapshot
+        assert again == (word_order if mode == "word" else snapshot)
+        assert counts == count_snapshot
+        assert order_words(pairs, mode) == again
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "") and calls == []
+    assert other == [("unrelated", 17)]
+
+
 def test_top_words_preserves_large_integer_counts():
     from wordfreq.aggregator import top_words
 

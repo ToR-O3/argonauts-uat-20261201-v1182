@@ -68,6 +68,127 @@ def test_sort_omitted_bytes(tmp_path, output_format, percent, data, options,
     assert exclusion.read_bytes() == b"APPLE\n"
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("sort_mode", [None, "count", "word"])
+@pytest.mark.parametrize("data,options,count_pairs,word_pairs", [
+    ("z z z b b A a", [], [("z", 3), ("a", 2), ("b", 2)], [("a", 2), ("b", 2), ("z", 3)]),
+    ("é 2 _a 10 Z", [], [("10", 1), ("2", 1), ("_a", 1), ("z", 1), ("é", 1)],
+     [("10", 1), ("2", 1), ("_a", 1), ("z", 1), ("é", 1)]),
+    ("e\u0301", [], [("e", 1)], [("e", 1)]),
+    ("c b a", ["--top", "2"], [("a", 1), ("b", 1)], [("a", 1), ("b", 1)]),
+    ("a b b c c d d e e f f g g h h i i j j k k", [],
+     [(w, 2) for w in "bcdefghijk"], [(w, 2) for w in "bcdefghijk"]),
+    ("z z a", ["--top", "20"], [("z", 2), ("a", 1)], [("a", 1), ("z", 2)]),
+    ("z z a", [], [("z", 2), ("a", 1)], [("a", 1), ("z", 2)]),
+    ("", [], [], []),
+    ("!? — \u0301", [], [], []),
+])
+def test_sort_selection_unicode(tmp_path, output_format, sort_mode, data, options,
+                                count_pairs, word_pairs):
+    path = tmp_path / "input.txt"
+    original = data.encode("utf-8")
+    path.write_bytes(original)
+    pairs = word_pairs if sort_mode == "word" else count_pairs
+    # Independent fixture pairs and stdlib serialization, never product helpers.
+    expected = ("".join(f"{c}\t{w}\n" for w, c in pairs).encode("utf-8")
+                if output_format == "text" else
+                (json.dumps([{"word": w, "count": c} for w, c in pairs], ensure_ascii=True) + "\n").encode("ascii"))
+    if data == "é 2 _a 10 Z" and output_format == "json":
+        assert expected == b'[{"word": "10", "count": 1}, {"word": "2", "count": 1}, {"word": "_a", "count": 1}, {"word": "z", "count": 1}, {"word": "\\u00e9", "count": 1}]\n'
+    args = [path, "--format", output_format, *options]
+    if sort_mode:
+        args += ["--sort", sort_mode]
+    result = run_cli_bytes(*args, env=_sort_env())
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("sort_mode", [None, "count", "word"])
+@pytest.mark.parametrize("percent", [False, True])
+@pytest.mark.parametrize("composed", [False, True])
+def test_sort_composition(tmp_path, monkeypatch, capsysbinary, output_format,
+                          sort_mode, percent, composed):
+    from collections import Counter
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    data = (b"zoo zoo zoo bee bee rare a a APPLE apple" if composed else b"z z z b b a")
+    path.write_bytes(data)
+    exclusion.write_bytes(b"APPLE\n")
+    selected = [("zoo", 3), ("bee", 2)] if composed else [("z", 3), ("b", 2)]
+    expected_pairs = list(reversed(selected)) if sort_mode == "word" else selected.copy()
+    expected_counts = Counter(zoo=3, bee=2, rare=1) if composed else Counter(z=3, b=2, a=1)
+    args = [str(path), "--format", output_format, "--min-count", "2", "--top", "2"]
+    if composed:
+        args += ["--exclude-short", "--exclude", str(exclusion)]
+    if sort_mode:
+        args += ["--sort", sort_mode]
+    if percent:
+        args += ["--percent"]
+    percentages = {selected[0][0]: "50.00", selected[1][0]: "33.33"}
+    if output_format == "text":
+        expected = "".join(f"{c}\t{percentages[w]}%\t{w}\n" if percent else f"{c}\t{w}\n"
+                           for w, c in expected_pairs).encode()
+    else:
+        objects = [{"word": w, "count": c, **({"percentage": float(percentages[w])} if percent else {})}
+                   for w, c in expected_pairs]
+        expected = (json.dumps(objects) + "\n").encode()
+    result = run_cli_bytes(*args, env=_sort_env())
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    calls, saved = [], {}
+    original_count, original_top, original_order = cli.count_words, cli.top_words, cli.order_words
+    original_formatter = getattr(cli, "format_" + output_format)
+
+    def count(tokens, excluded):
+        assert excluded == (frozenset({"apple"}) if composed else frozenset())
+        saved["excluded"], saved["excluded_snapshot"] = excluded, excluded.copy()
+        saved["counts"] = original_count(tokens, excluded)
+        assert saved["counts"] == expected_counts
+        saved["count_snapshot"] = saved["counts"].copy()
+        calls.append("count")
+        return saved["counts"]
+
+    def select(counts, n):
+        assert counts == Counter(dict(selected)) and n == 2
+        saved["selected"] = original_top(counts, n)
+        assert saved["selected"] == selected
+        saved["selection_snapshot"] = saved["selected"].copy()
+        calls.append("top")
+        return saved["selected"]
+
+    def order(pairs, mode):
+        assert calls == ["count", "top"]
+        assert pairs is saved["selected"] and mode == (sort_mode or "count")
+        saved["ordered"] = original_order(pairs, mode)
+        assert saved["ordered"] is not pairs and saved["ordered"] == expected_pairs
+        calls.append("order")
+        return saved["ordered"]
+
+    def formatter(pairs, **kwargs):
+        assert calls == ["count", "top", "order"]
+        assert pairs is saved["ordered"]
+        assert kwargs == ({"total": 6} if percent else {})
+        calls.append("format")
+        return original_formatter(pairs, **kwargs)
+
+    for name, observed in (("count_words", count), ("top_words", select), ("order_words", order),
+                           ("format_" + output_format, formatter)):
+        monkeypatch.setattr(cli, name, observed)
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+    assert calls == ["count", "top", "order", "format"]
+    assert saved["counts"] == saved["count_snapshot"]
+    assert saved["selected"] == saved["selection_snapshot"]
+    assert saved["excluded"] == saved["excluded_snapshot"]
+    assert path.read_bytes() == data and exclusion.read_bytes() == b"APPLE\n"
+
+
 def run_cli(*args):
     return subprocess.run(
         [sys.executable, "-m", "wordfreq", *map(str, args)],
@@ -608,7 +729,8 @@ def test_percent_denominator(tmp_path, output_format, top, minimum):
 
 @pytest.mark.parametrize("output_format", ["text", "json"])
 @pytest.mark.parametrize("enabled", [False, True])
-def test_percent_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_format, enabled):
+@pytest.mark.parametrize("sort_mode", [None, "count", "word"])
+def test_percent_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_format, enabled, sort_mode):
     from collections import Counter
     from wordfreq import __main__ as cli
 
@@ -651,7 +773,7 @@ def test_percent_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_for
 
     def order(pairs, mode):
         assert calls[-1] == "top" and pairs is saved["pairs"]
-        assert pairs == saved["pair_snapshot"] and mode == "count"
+        assert pairs == saved["pair_snapshot"] and mode == (sort_mode or "count")
         calls.append("order")
         saved["ordered"] = original_order(pairs, mode)
         assert saved["ordered"] is not pairs
@@ -671,6 +793,8 @@ def test_percent_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_for
     monkeypatch.setattr(cli, "top_words", top_words)
     monkeypatch.setattr(cli, "format_" + output_format, formatter)
     args = [str(path), "--format", output_format, "--min-count", "2", "--top", "1"]
+    if sort_mode:
+        args += ["--sort", sort_mode]
     if enabled:
         args += ["--percent"]
     result = run_cli_bytes(*args)
@@ -1107,8 +1231,9 @@ except SystemExit:
 @pytest.mark.parametrize("use_exclusion", [False, True])
 @pytest.mark.parametrize("minimum", [None, 1, 2])
 @pytest.mark.parametrize("top", [None, 1, 5])
+@pytest.mark.parametrize("sort_mode", [None, "count", "word"])
 def test_min_count_composition(tmp_path, monkeypatch, capsysbinary, output_format,
-                               short_option, use_exclusion, minimum, top):
+                               short_option, use_exclusion, minimum, top, sort_mode):
     from wordfreq import __main__ as cli
 
     path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
@@ -1121,11 +1246,16 @@ def test_min_count_composition(tmp_path, monkeypatch, capsysbinary, output_forma
              if not (short_option and w in ("a", "7"))
              and not (use_exclusion and w == "apple")
              and not (minimum == 2 and w == "cherry")][:10 if top is None else top]
+    selected = words.copy()
+    if sort_mode == "word":
+        words = sorted(selected, key=lambda pair: pair[0])
     expected = ("".join(f"{n}\t{w}\n" for w, n in words).encode() if output_format == "text"
                 else (json.dumps([{"word": w, "count": n} for w, n in words]) + "\n").encode())
     args = [str(path), "--format", output_format]
     if short_option:
         args += [short_option]
+    if sort_mode:
+        args += ["--sort", sort_mode]
     if use_exclusion:
         args += ["--exclude", str(exclusion)]
     if minimum is not None:
@@ -1195,7 +1325,7 @@ def test_min_count_composition(tmp_path, monkeypatch, capsysbinary, output_forma
         assert n == (10 if top is None else top)
         calls.append("top")
         saved["pairs"] = originals["top_words"](counts, n)
-        assert saved["pairs"] == words
+        assert saved["pairs"] == selected
         saved["pair_snapshot"] = saved["pairs"].copy()
         return saved["pairs"]
 
@@ -1203,7 +1333,7 @@ def test_min_count_composition(tmp_path, monkeypatch, capsysbinary, output_forma
 
     def order(pairs, mode):
         assert calls[-1] == "top" and pairs is saved["pairs"]
-        assert pairs == saved["pair_snapshot"] and mode == "count"
+        assert pairs == saved["pair_snapshot"] and mode == (sort_mode or "count")
         calls.append("order")
         saved["ordered"] = original_order(pairs, mode)
         assert saved["ordered"] is not pairs
@@ -1213,6 +1343,7 @@ def test_min_count_composition(tmp_path, monkeypatch, capsysbinary, output_forma
 
     def format_pairs(pairs):
         assert calls[-1] == "order" and pairs is saved["ordered"]
+        assert pairs == words
         calls.append("format")
         return originals["format_" + output_format](pairs)
 
@@ -1473,7 +1604,8 @@ def test_min_count_default_compatibility(tmp_path, output_format, case):
 @pytest.mark.parametrize("output_format", ["text", "json"])
 @pytest.mark.parametrize("min_options,threshold", [([], 1), (["--min-count", "1"], 1), (["--min-count", "2"], 2)])
 @pytest.mark.parametrize("top", [None, 1])
-def test_min_count_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_format, min_options, threshold, top):
+@pytest.mark.parametrize("sort_mode", [None, "count", "word"])
+def test_min_count_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_format, min_options, threshold, top, sort_mode):
     from collections import Counter
     from wordfreq import __main__ as cli
 
@@ -1510,12 +1642,36 @@ def test_min_count_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_f
         assert counts is saved["filtered"]
         assert n == (10 if top is None else top)
         calls.append("top")
-        return original_top(counts, n)
+        saved["pairs"] = original_top(counts, n)
+        saved["pair_snapshot"] = saved["pairs"].copy()
+        return saved["pairs"]
+
+    original_order = cli.order_words
+    original_formatter = getattr(cli, "format_" + output_format)
+
+    def order(pairs, mode):
+        assert calls == ["count", "filter", "top"]
+        assert pairs is saved["pairs"] and mode == (sort_mode or "count")
+        saved["ordered"] = original_order(pairs, mode)
+        assert saved["ordered"] is not pairs
+        calls.append("order")
+        return saved["ordered"]
+
+    def formatter(pairs, **kwargs):
+        assert calls == ["count", "filter", "top", "order"]
+        assert pairs is saved["ordered"] and kwargs == {}
+        calls.append("format")
+        return original_formatter(pairs)
+
+    monkeypatch.setattr(cli, "order_words", order)
+    monkeypatch.setattr(cli, "format_" + output_format, formatter)
 
     monkeypatch.setattr(cli, "count_words", count)
     monkeypatch.setattr(cli, "filter_counts", filter_counts)
     monkeypatch.setattr(cli, "top_words", select)
     args = [str(path), "--exclude", str(exclusion), "--format", output_format, *min_options]
+    if sort_mode:
+        args += ["--sort", sort_mode]
     if top is not None:
         args += ["--top", str(top)]
     result = run_cli_bytes(*args)
@@ -1527,7 +1683,9 @@ def test_min_count_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_f
                 else (json.dumps([{"word": w, "count": n} for w, n in words]) + "\n").encode())
     assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
     assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
-    assert calls == ["count", "filter", "top"]
+    assert calls == ["count", "filter", "top", "order", "format"]
+    assert saved["pairs"] == saved["pair_snapshot"]
+    assert saved["counts"] == saved["snapshot"]
 
 
 def _min_count_terminal_main(args, targets, monkeypatch, capsysbinary, *, version=False):
