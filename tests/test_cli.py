@@ -163,6 +163,88 @@ except SystemExit:
     assert target.is_dir() if kind == "directory" else not target.exists() if kind == "missing" else target.is_file()
 
 
+@pytest.mark.parametrize("first_format", ["text", "json"])
+def test_percent_consecutive_main(tmp_path, monkeypatch, capsysbinary, first_format):
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    base = b"apple apple apple banana banana cherry"
+    extra = b"a a " + base
+    saved, observations = [], []
+    originals = {name: getattr(cli, name) for name in (
+        "count_words", "filter_counts", "top_words", "format_text", "format_json")}
+    current = {}
+
+    def remember(value):
+        saved.append((value, value.copy()))
+        return value
+
+    def count(tokens, excluded):
+        assert excluded == current["excluded"]
+        saved.append((excluded, frozenset(excluded)))
+        return remember(originals["count_words"](tokens, excluded))
+
+    def filtered(counts, threshold):
+        return remember(originals["filter_counts"](counts, threshold))
+
+    def top(counts, n):
+        return remember(originals["top_words"](counts, n))
+
+    def formatter(name):
+        def observed(pairs, **kwargs):
+            assert pairs == current["pairs"]
+            assert kwargs == ({"total": current["total"]} if current["enabled"] else {})
+            observations.append((name, dict(kwargs)))
+            return originals[name](pairs, **kwargs)
+        return observed
+
+    monkeypatch.setattr(cli, "count_words", count)
+    monkeypatch.setattr(cli, "filter_counts", filtered)
+    monkeypatch.setattr(cli, "top_words", top)
+    for name in ("format_text", "format_json"):
+        monkeypatch.setattr(cli, name, formatter(name))
+    # Independent fixed oracles; the first three calls use identical apple3/banana2/cherry1.
+    steps = [
+        (base, True, ["--top", "1"], None, 6, [("apple", 3, "50.00")]),
+        (base, False, [], None, None,
+         [("apple", 3, None), ("banana", 2, None), ("cherry", 1, None)]),
+        (base, True, ["--min-count", "2"], None, 6,
+         [("apple", 3, "50.00"), ("banana", 2, "33.33")]),
+        (extra, True, ["--exclude-short", "--exclude", str(exclusion)], b"CHERRY\n", 5,
+         [("apple", 3, "60.00"), ("banana", 2, "40.00")]),
+        (extra, False, [], None, None,
+         [("apple", 3, None), ("a", 2, None), ("banana", 2, None), ("cherry", 1, None)]),
+        (extra, True, ["--min-count", "2", "--exclude", str(exclusion)], b"BANANA\n", 6,
+         [("apple", 3, "50.00"), ("a", 2, "33.33")]),
+    ]
+    for index, (data, enabled, options, exclusion_bytes, total, rows) in enumerate(steps):
+        output_format = first_format if index % 2 == 0 else {"text": "json", "json": "text"}[first_format]
+        path.write_bytes(data)
+        exclusion.write_bytes(exclusion_bytes or b"UNUSED\n")
+        exclusion_snapshot = exclusion.read_bytes()
+        current.update(enabled=enabled, total=total, pairs=[(w, c) for w, c, _ in rows],
+                       excluded=frozenset() if exclusion_bytes is None else
+                       frozenset({"cherry" if exclusion_bytes == b"CHERRY\n" else "banana"}))
+        if output_format == "text":
+            expected = "".join(f"{c}\t{p}%\t{w}\n" if enabled else f"{c}\t{w}\n"
+                               for w, c, p in rows).encode()
+        else:
+            expected = (json.dumps([dict(word=w, count=c, **({"percentage": float(p)} if enabled else {}))
+                                    for w, c, p in rows]) + "\n").encode()
+        args = [str(path), "--format", output_format, *options, *(["--percent"] if enabled else [])]
+        result = run_cli_bytes(*args)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+        captured = capsysbinary.readouterr()
+        assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+        assert observations[-1] == ("format_" + output_format, {"total": total} if enabled else {})
+        assert len(observations) == index + 1
+        assert all(value == snapshot for value, snapshot in saved)
+        assert path.read_bytes() == data and exclusion.read_bytes() == exclusion_snapshot
+    assert len(saved) == 24
+
+
 @pytest.mark.parametrize("output_format", ["text", "json"])
 def test_percent_input_failure_tracer(tmp_path, monkeypatch, capsysbinary, output_format):
     from wordfreq import __main__ as cli
