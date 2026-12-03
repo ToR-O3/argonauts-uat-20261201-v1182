@@ -438,6 +438,80 @@ def _run_min_count_readme_example(root, fallback, readme, runner=subprocess.run)
             sample.unlink()
 
 
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("case", [
+    "success", "mismatch", "exception", "timeout", "command-semicolon",
+    "command-substitution", "expected-spaces", "expected-crlf", "input-data",
+])
+def test_min_count_readme_safety(tmp_path, monkeypatch, existing, case):
+    original_readme = (ROOT / "README.md").read_bytes()
+    readme = original_readme.decode("utf-8")
+    root, fallback = tmp_path / "root", tmp_path / "fallback"
+    shutil.copytree(ROOT / "wordfreq", root / "wordfreq",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    sentinel = b"existing sample\x00\xff\r\n"
+    if existing:
+        (root / "sample.txt").write_bytes(sentinel)
+    if case == "command-semicolon":
+        readme = readme.replace("--min-count 2 --top 5\n", "--min-count 2 --top 5; touch PWNED\n")
+    elif case == "command-substitution":
+        readme = readme.replace("--min-count 2 --top 5\n", "--min-count 2 --top 5 $(touch PWNED)\n")
+    elif case == "expected-spaces":
+        readme = readme.replace("3\tapple\n2\tbanana\n", "3 apple\n2 banana\n")
+    elif case == "expected-crlf":
+        readme = readme.replace("3\tapple\n2\tbanana\n", "3\tapple\r\n2\tbanana\r\n")
+    (root / "README.md").write_bytes(readme.encode("utf-8"))
+    isolated_readme_before = (root / "README.md").read_bytes()
+    execution_root = fallback if existing else root
+    calls = []
+    original_parts = _min_count_readme_parts
+
+    if case in ("mismatch", "input-data"):
+        def changed_comparison(document):
+            data, command, expected = original_parts(document)
+            if case == "mismatch":
+                return data, command, expected + b" "
+            # This is file data only, never shell or argv interpolation.
+            return data + b"$(touch PWNED); touch PWNED\n", command, expected
+        monkeypatch.setattr(sys.modules[__name__], "_min_count_readme_parts", changed_comparison)
+
+    def observed_runner(argv, **kwargs):
+        calls.append(True)
+        assert argv == ["python3", "-m", "wordfreq", "sample.txt", "--min-count", "2", "--top", "5"]
+        assert kwargs == {"shell": False, "cwd": execution_root, "capture_output": True, "timeout": 10}
+        sample = execution_root / "sample.txt"
+        assert sample.exists()
+        if case == "exception":
+            raise OSError("injected child execution failure")
+        if case == "timeout":
+            raise subprocess.TimeoutExpired(argv, 10)
+        result = subprocess.run(argv, **kwargs)
+        assert result.returncode == 0 and result.stderr == b""
+        if case != "input-data":
+            assert result.stdout == b"3\tapple\n2\tbanana\n"
+        else:
+            assert b"touch" in result.stdout  # data was tokenized, not executed
+        return result
+
+    if case == "success":
+        assert _run_min_count_readme_example(root, fallback, readme, observed_runner) == execution_root
+    else:
+        error = (OSError if case == "exception" else subprocess.TimeoutExpired
+                 if case == "timeout" else AssertionError)
+        with pytest.raises(error):
+            _run_min_count_readme_example(root, fallback, readme, observed_runner)
+    rejected_before_execution = case.startswith("command-") or case.startswith("expected-")
+    assert calls == ([] if rejected_before_execution else [True])
+    assert not os.path.lexists(execution_root / "sample.txt") if not existing else (
+        (root / "sample.txt").read_bytes() == sentinel
+        and not os.path.lexists(fallback / "sample.txt"))
+    if existing:
+        assert (root / "sample.txt").read_bytes() == sentinel
+    assert not (root / "PWNED").exists() and not (fallback / "PWNED").exists()
+    assert (root / "README.md").read_bytes() == isolated_readme_before
+    assert (ROOT / "README.md").read_bytes() == original_readme
+
+
 def test_min_count_readme_example(tmp_path):
     readme = (ROOT / "README.md").read_bytes().decode("utf-8")
     root = _run_min_count_readme_example(ROOT, tmp_path / "copy", readme)
