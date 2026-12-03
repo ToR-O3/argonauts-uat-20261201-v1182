@@ -41,6 +41,176 @@ def test_min_count_tracer_outputs(tmp_path, output_format, expected):
     assert path.read_bytes() == data
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_min_count_input_failure_tracer(tmp_path, monkeypatch, capsysbinary, output_format):
+    from wordfreq import __main__ as cli
+
+    path = tmp_path / "invalid.txt"
+    data = b"hello\xff"
+    path.write_bytes(data)
+    args = [str(path), "--min-count", "2", "--format", output_format]
+    result = run_cli_bytes(*args)
+    assert result.returncode == 1
+    assert result.stdout == b""
+    assert os.fsencode(path) in result.stderr
+    assert b"decode" in result.stderr
+    assert len(result.stderr.splitlines()) == 1
+    assert b"Traceback" not in result.stderr
+    calls, forbidden_calls = [], []
+    original_read = cli.FileSource.read_text
+
+    def read(source):
+        calls.append(source._path)
+        return original_read(source)
+
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError("input failure must terminate before the pipeline")
+
+    monkeypatch.setattr(cli.FileSource, "read_text", read)
+    for name in ("iter_tokens", "filter_short_words", "count_words", "filter_counts",
+                 "top_words", "format_text", "format_json"):
+        monkeypatch.setattr(cli, name, forbidden)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (
+        result.returncode, result.stdout, result.stderr)
+    assert calls == [str(path)]
+    assert forbidden_calls == []
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("role", ["input", "exclude"])
+@pytest.mark.parametrize("kind,reason", [
+    ("missing", b"No such file"), ("directory", b"directory"),
+    ("permission-real", b"Permission denied"),
+    ("permission-injected", b"injected permission denied"), ("utf8", b"decode"),
+])
+def test_min_count_input_failure_matrix(tmp_path, monkeypatch, capsysbinary,
+                                        output_format, role, kind, reason):
+    import builtins
+    from wordfreq import __main__ as cli, sources
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    path.write_bytes(b"apple apple banana")
+    exclusion.write_bytes(b"BANANA\n")
+    target = path if role == "input" else exclusion
+    if kind == "missing":
+        target.unlink()
+    elif kind == "directory":
+        target.unlink()
+        target.mkdir()
+        if role == "exclude":
+            reason = b"not a regular file"
+    elif kind == "utf8":
+        target.write_bytes(b"hello\xff")
+    snapshots = {p: p.read_bytes() for p in (path, exclusion) if p.is_file()}
+    mode = target.stat().st_mode if kind == "permission-real" else None
+    args = [str(path), "--min-count", "2", "--exclude", str(exclusion),
+            "--exclude-short", "--format", output_format]
+    calls, forbidden_calls, denied_calls = [], [], []
+    original_input, original_exclusion = cli.FileSource.read_text, cli.ExclusionFileSource.read_text
+    original_open, original_os_open = builtins.open, os.open
+
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError("acquisition failure must stop before downstream work")
+
+    def read_exclusion(source):
+        assert calls == []
+        calls.append("exclude")
+        return original_exclusion(source)
+
+    def read_input(source):
+        assert calls == ["exclude"]
+        calls.append("input")
+        return original_input(source)
+
+    def denied_open(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) == str(target):
+            denied_calls.append("input")
+            raise PermissionError("injected permission denied")
+        return original_open(name, *args, **kwargs)
+
+    def denied_os_open(name, *args, **kwargs):
+        if os.fspath(name) == str(target):
+            denied_calls.append("exclude")
+            raise PermissionError("injected permission denied")
+        return original_os_open(name, *args, **kwargs)
+
+    try:
+        if mode is not None:
+            target.chmod(0)
+            try:
+                with target.open("rb"):
+                    pass
+            except PermissionError:
+                pass
+            else:
+                pytest.skip("current user bypasses chmod denial; injected control is separate evidence")
+        if kind == "permission-injected":
+            code = '''
+import builtins, os, sys
+from wordfreq import sources, __main__ as cli
+original_open, original_os_open = builtins.open, os.open
+target, role = sys.argv[1:3]
+calls = []
+def denied_open(name, *args, **kwargs):
+    if not isinstance(name, int) and os.fspath(name) == target:
+        calls.append("input")
+        raise PermissionError("injected permission denied")
+    return original_open(name, *args, **kwargs)
+def denied_os_open(name, *args, **kwargs):
+    if os.fspath(name) == target:
+        calls.append("exclude")
+        raise PermissionError("injected permission denied")
+    return original_os_open(name, *args, **kwargs)
+sources.open, sources.os.open = denied_open, denied_os_open
+try:
+    cli.main(sys.argv[3:])
+except SystemExit:
+    assert calls == [role], calls
+    raise
+'''
+            result = subprocess.run([sys.executable, "-c", code, str(target), role, *args],
+                                    cwd=ROOT, capture_output=True, timeout=10)
+        else:
+            result = run_cli_bytes(*args)
+        assert result.returncode == (1 if role == "input" else 2)
+        assert result.stdout == b""
+        assert os.fsencode(target) in result.stderr
+        assert reason in result.stderr
+        assert len(result.stderr.splitlines()) == 1
+        assert b"Traceback" not in result.stderr
+        assert (b"exclusion file:" in result.stderr) == (role == "exclude")
+        with monkeypatch.context() as patcher:
+            patcher.setattr(cli.ExclusionFileSource, "read_text", read_exclusion)
+            patcher.setattr(cli.FileSource, "read_text", read_input if role == "input" else forbidden)
+            if kind == "permission-injected":
+                patcher.setattr(sources, "open", denied_open, raising=False)
+                patcher.setattr(sources.os, "open", denied_os_open)
+            for name in ("iter_tokens", "filter_short_words", "count_words", "filter_counts",
+                         "top_words", "format_text", "format_json"):
+                patcher.setattr(cli, name, forbidden)
+            if role == "exclude":
+                patcher.setattr(cli, "iter_exclusion_words", forbidden)
+            with pytest.raises(SystemExit) as caught:
+                cli.main(args)
+        captured = capsysbinary.readouterr()
+        assert (caught.value.code, captured.out, captured.err) == (
+            result.returncode, result.stdout, result.stderr)
+        assert calls == (["exclude", "input"] if role == "input" else ["exclude"])
+        assert forbidden_calls == []
+        assert denied_calls == ([role] if kind == "permission-injected" else [])
+    finally:
+        if mode is not None:
+            target.chmod(mode)
+    for p, content in snapshots.items():
+        assert p.read_bytes() == content
+
+
 def _min_count_readme_parts(readme):
     import re
 
