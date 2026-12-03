@@ -2,6 +2,25 @@
 import importlib
 import importlib.util
 import json
+import inspect
+
+import pytest
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_percent_formatter_contract(output_format):
+    from wordfreq import formatters
+
+    formatter = getattr(formatters, "format_" + output_format)
+    assert "total" in inspect.signature(formatter).parameters, "keyword-only total API is required"
+    assert inspect.signature(formatter).parameters["total"].kind is inspect.Parameter.KEYWORD_ONLY
+    pairs = [("apple", 3)]
+    output = formatter(pairs, total=6)
+    if output_format == "text":
+        assert output == "3\t50.00%\tapple\n"
+    else:
+        assert json.loads(output) == [{"word": "apple", "count": 3, "percentage": 50}]
+    assert pairs == [("apple", 3)]
 
 
 def test_format_text_count_tab_word_lines():
