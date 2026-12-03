@@ -105,7 +105,11 @@ def build_parser() -> argparse.ArgumentParser:
               "normalization; apply the same length condition to numbers. "
               "Omitted: no length exclusions."),
     )
-    parser.add_argument("--percent", action="store_true", default=False)
+    parser.add_argument(
+        "--percent", action="store_true", default=False,
+        help=("show percentage (%%) of all counted word occurrences, rounded to "
+              "2 decimal places, in text and json; omitted: keep existing output"),
+    )
     return parser
 
 

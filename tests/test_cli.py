@@ -50,7 +50,7 @@ def test_percent_help(monkeypatch, capsysbinary, columns, args, code):
         assert ("show percentage (%) of all counted word occurrences, rounded to 2 decimal places, "
                 "in text and json; omitted: keep existing output") in text
         assert "%%" not in text
-        for old in ("filename", "--top", "--format", "--min-count N", "--exclude FILE",
+        for old in ("--percent", "filename", "--top", "--format", "--min-count N", "--exclude FILE",
                     "--exclude-short", "--version"):
             assert old in text
     else:
@@ -164,8 +164,9 @@ def test_percent_aliases_and_context(tmp_path, monkeypatch, capsysbinary, output
         selected, total = [("apple", 2)], 2
     elif case == "version":
         for token in ("--percent", "--percent=1", "--percent=value",
-                      "--p", "--pe", "--per", "--perc", "--perce", "--percen",
-                      "--p=1", "--pe=1", "--per=1", "--perc=1", "--perce=1", "--percen=1"):
+                      *(prefix + suffix
+                        for prefix in ("--p", "--pe", "--per", "--perc", "--perce", "--percen")
+                        for suffix in ("", "=1", "=value"))):
             for companion in ([token], [token, "--help"]):
                 for argv in (["--version", *companion], [*companion, "--version"]):
                     result = run_cli_bytes(*argv)
@@ -199,6 +200,10 @@ def test_percent_aliases_and_context(tmp_path, monkeypatch, capsysbinary, output
                          **({"percentage": float(percentages[word])} if enabled else {}))
                     for word, count in selected]
         assert json.loads(result.stdout) == expected
+        if not enabled:
+            legacy = (b'[{"word": "apple", "count": 2}]\n' if len(selected) == 1 else
+                      b'[{"word": "apple", "count": 2}, {"word": "banana", "count": 1}]\n')
+            assert result.stdout == legacy
     assert path.read_bytes() == data
     assert exclusion.read_bytes() == b"banana\n"
 
