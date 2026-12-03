@@ -409,6 +409,93 @@ def test_min_count_parser_contract(tmp_path, monkeypatch, capsysbinary):
     assert (caught.value.code, captured.out, captured.err) == (0, b"2\tapple\n", b"")
 
 
+@pytest.mark.parametrize("columns", ["40", "120"])
+@pytest.mark.parametrize("args,code", [
+    (["--help"], 0), (["-h"], 0), (["--min-count", "abc", "--help"], 2),
+    (["--help", "--min-count", "abc"], 0), (["--min-count", "0", "--help"], 0),
+])
+def test_min_count_help_contract(monkeypatch, capsysbinary, columns, args, code):
+    import re
+
+    description = ("minimum count (default: 1); exclude words with count < N, "
+                   "keep count >= N; N must be >= 1; applied before top selection")
+
+    def normalize(data):
+        decoded = data.decode("utf-8")
+        uncolored = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", decoded)
+        return " ".join(uncolored.split())
+
+    # Control deliberately splits a word with ANSI: whitespace-only handling fails.
+    colored = ("mini\x1b[31mmum\x1b[0m count (default: 1);\n  exclude words with count < N, "
+               "keep count >= N; N must be >= 1; applied before top selection").encode()
+    assert normalize(colored) == description
+    assert " ".join(colored.decode().split()) != description
+    monkeypatch.setenv("COLUMNS", columns)
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {"missing.txt", ""}, monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert result.returncode == code
+    if code == 0:
+        assert result.stderr == b""
+        text = normalize(result.stdout)
+        assert "--min-count N" in text
+        assert description in text
+        for old in ("filename", "--top", "--format", "--exclude FILE", "--exclude-short", "--version"):
+            assert old in text
+        assert b"must be >= 1\n" not in result.stderr
+    else:
+        assert result.stdout == b""
+        assert result.stderr.splitlines()[-1] == (
+            b"wordfreq: error: argument --min-count: invalid int value: 'abc'")
+        assert b"minimum count (default: 1)" not in result.stderr
+        assert b"Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("version_first", [True, False])
+@pytest.mark.parametrize("companion", [
+    ["--min-count", "abc"], ["--min-count", "0"], ["--min-count"],
+    ["--min-count", "abc", "--help"], ["missing.txt", "--min-count", "2"],
+    ["missing.txt", "--min-count", "abc", "--exclude", "missing-exclusion.txt", "--exclude-short"],
+])
+def test_min_count_version_compatibility(tmp_path, monkeypatch, capsysbinary, companion, version_first):
+    from wordfreq import __main__ as cli
+
+    args = ["--version", *companion] if version_first else [*companion, "--version"]
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {"missing.txt", "missing-exclusion.txt"},
+                                        monkeypatch, capsysbinary, version=True)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert observed == (0, b"wordfreq 0.1.0\n", b"")
+    path = tmp_path / "--version"
+    data = b"apple apple banana"
+    path.write_bytes(data)
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+
+    def forbidden():
+        raise AssertionError("terminated/nonexact version must not resolve metadata")
+
+    with monkeypatch.context() as patcher:
+        patcher.chdir(tmp_path)
+        patcher.setattr(cli, "resolve_version", forbidden)
+        for suffix, expected_code in ((["--", "--version"], 0), (["--v"], 2), (["--version=xyz"], 2)):
+            argv = ["--min-count", "2", *suffix]
+            result = run_cli_bytes(*argv, cwd=tmp_path, env=env)
+            with pytest.raises(SystemExit) as caught:
+                cli.main(argv)
+            captured = capsysbinary.readouterr()
+            assert (caught.value.code, captured.out, captured.err) == (
+                result.returncode, result.stdout, result.stderr)
+            assert result.returncode == expected_code
+            if expected_code == 0:
+                assert (result.stdout, result.stderr) == (b"2\tapple\n", b"")
+            else:
+                assert result.stdout == b""
+                assert b"wordfreq: error:" in result.stderr
+                assert b"Traceback" not in result.stderr
+    assert path.read_bytes() == data
+
+
 @pytest.mark.parametrize("output_format", ["text", "json"])
 def test_short_input_failure_tracer(tmp_path, output_format):
     path = tmp_path / "invalid.txt"
