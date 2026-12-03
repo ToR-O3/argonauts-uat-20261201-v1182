@@ -28,6 +28,181 @@ def run_cli_bytes(*args, cwd=ROOT, env=None):
     )
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("role", ["input", "exclude"])
+@pytest.mark.parametrize("kind,reason", [
+    ("missing", b"No such file"), ("directory", b"directory"),
+    ("permission-real", b"Permission denied"),
+    ("permission-injected", b"injected permission denied"), ("utf8", b"decode"),
+])
+def test_percent_failures(tmp_path, monkeypatch, capsysbinary, output_format, role, kind, reason):
+    import builtins
+    from wordfreq import __main__ as cli, sources
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    path.write_bytes(b"apple apple banana")
+    exclusion.write_bytes(b"BANANA\n")
+    target = path if role == "input" else exclusion
+    if kind == "missing":
+        target.unlink()
+    elif kind == "directory":
+        target.unlink()
+        target.mkdir()
+        if role == "exclude":
+            reason = b"not a regular file"
+    elif kind == "utf8":
+        target.write_bytes(b"hello\xff")
+    snapshots = {p: p.read_bytes() for p in (path, exclusion) if p.is_file()}
+    mode = target.stat().st_mode if kind == "permission-real" else None
+    args = [str(path), "--exclude", str(exclusion), "--exclude-short",
+            "--min-count", "2", "--top", "1", "--format", output_format]
+    original_input, original_exclusion = cli.FileSource.read_text, cli.ExclusionFileSource.read_text
+    original_open, original_os_open = builtins.open, os.open
+    calls, forbidden_calls, denied_calls = [], [], []
+
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError("acquisition failure must terminate before downstream work")
+
+    def read_exclusion(source):
+        assert calls == []
+        calls.append("exclude")
+        return original_exclusion(source)
+
+    def read_input(source):
+        assert calls == ["exclude"]
+        calls.append("input")
+        return original_input(source)
+
+    def denied_open(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) == str(target):
+            denied_calls.append("input")
+            raise PermissionError("injected permission denied")
+        return original_open(name, *args, **kwargs)
+
+    def denied_os_open(name, *args, **kwargs):
+        if os.fspath(name) == str(target):
+            denied_calls.append("exclude")
+            raise PermissionError("injected permission denied")
+        return original_os_open(name, *args, **kwargs)
+
+    # Child control injects only the actual target boundary and asserts arrival.
+    code = '''
+import builtins, os, sys
+from wordfreq import sources, __main__ as cli
+original_open, original_os_open = builtins.open, os.open
+target, role = sys.argv[1:3]
+calls = []
+def denied_open(name, *args, **kwargs):
+    if not isinstance(name, int) and os.fspath(name) == target:
+        calls.append("input")
+        raise PermissionError("injected permission denied")
+    return original_open(name, *args, **kwargs)
+def denied_os_open(name, *args, **kwargs):
+    if os.fspath(name) == target:
+        calls.append("exclude")
+        raise PermissionError("injected permission denied")
+    return original_os_open(name, *args, **kwargs)
+sources.open, sources.os.open = denied_open, denied_os_open
+try:
+    cli.main(sys.argv[3:])
+except SystemExit:
+    assert calls == [role], calls
+    raise
+'''
+    try:
+        if mode is not None:
+            target.chmod(0)
+            try:
+                with target.open("rb"):
+                    pass
+            except PermissionError:
+                pass
+            else:
+                pytest.skip("current user bypasses chmod denial; injected control is separate evidence")
+        results = []
+        for enabled in (False, True):
+            current_args = [*args, *(["--percent"] if enabled else [])]
+            if kind == "permission-injected":
+                result = subprocess.run([sys.executable, "-c", code, str(target), role, *current_args],
+                                        cwd=ROOT, capture_output=True, timeout=10)
+            else:
+                result = run_cli_bytes(*current_args)
+            assert result.returncode == (1 if role == "input" else 2)
+            assert result.stdout == b""
+            assert os.fsencode(target) in result.stderr and reason in result.stderr
+            assert len(result.stderr.splitlines()) == 1 and b"Traceback" not in result.stderr
+            assert (b"exclusion file:" in result.stderr) == (role == "exclude")
+            results.append((result.returncode, result.stdout, result.stderr))
+            calls.clear()
+            denied_calls.clear()
+            with monkeypatch.context() as patcher:
+                patcher.setattr(cli.ExclusionFileSource, "read_text", read_exclusion)
+                patcher.setattr(cli.FileSource, "read_text", read_input if role == "input" else forbidden)
+                if kind == "permission-injected":
+                    patcher.setattr(sources, "open", denied_open, raising=False)
+                    patcher.setattr(sources.os, "open", denied_os_open)
+                for name in ("iter_tokens", "filter_short_words", "count_words", "filter_counts",
+                             "top_words", "format_text", "format_json"):
+                    patcher.setattr(cli, name, forbidden)
+                if role == "exclude":
+                    patcher.setattr(cli, "iter_exclusion_words", forbidden)
+                with pytest.raises(SystemExit) as caught:
+                    cli.main(current_args)
+            captured = capsysbinary.readouterr()
+            assert (caught.value.code, captured.out, captured.err) == results[-1]
+            assert calls == (["exclude", "input"] if role == "input" else ["exclude"])
+            assert forbidden_calls == []
+            assert denied_calls == ([role] if kind == "permission-injected" else [])
+        assert results[0] == results[1]
+    finally:
+        if mode is not None:
+            target.chmod(mode)
+        for p, content in snapshots.items():
+            assert p.read_bytes() == content
+    assert target.is_dir() if kind == "directory" else not target.exists() if kind == "missing" else target.is_file()
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_percent_input_failure_tracer(tmp_path, monkeypatch, capsysbinary, output_format):
+    from wordfreq import __main__ as cli
+
+    path = tmp_path / "invalid.txt"
+    data = b"hello\xff"
+    path.write_bytes(data)
+    legacy_args = [str(path), "--format", output_format]
+    legacy = run_cli_bytes(*legacy_args)
+    args = [*legacy_args, "--percent"]
+    result = run_cli_bytes(*args)
+    assert (result.returncode, result.stdout, result.stderr) == (1, b"", legacy.stderr)
+    assert legacy.returncode == 1 and legacy.stdout == b""
+    assert os.fsencode(path) in result.stderr and b"decode" in result.stderr
+    assert len(result.stderr.splitlines()) == 1 and b"Traceback" not in result.stderr
+    calls, forbidden_calls = [], []
+    original_read = cli.FileSource.read_text
+
+    def read(source):
+        calls.append(source._path)
+        return original_read(source)
+
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError("input failure must terminate before downstream work")
+
+    monkeypatch.setattr(cli.FileSource, "read_text", read)
+    monkeypatch.setattr(cli.ExclusionFileSource, "read_text", forbidden)
+    for name in ("iter_exclusion_words", "iter_tokens", "filter_short_words", "count_words",
+                 "filter_counts", "top_words", "format_text", "format_json"):
+        monkeypatch.setattr(cli, name, forbidden)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (
+        result.returncode, result.stdout, result.stderr)
+    assert calls == [str(path)] and forbidden_calls == []
+    assert path.read_bytes() == data
+
+
 @pytest.mark.parametrize("columns", ["40", "120"])
 @pytest.mark.parametrize("args,code", [
     (["--help"], 0), (["-h"], 0), (["--percent", "--help"], 0),
