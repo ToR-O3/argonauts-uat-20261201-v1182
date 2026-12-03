@@ -70,10 +70,18 @@ def _version_diagnostic(message: str) -> None:
             pass
 
 
+class _PercentArgumentParser(argparse.ArgumentParser):
+    """Keep legacy abbreviations while requiring the complete percent flag."""
+
+    def _get_option_tuples(self, option_string):
+        return [candidate for candidate in super()._get_option_tuples(option_string)
+                if "--percent" not in candidate[0].option_strings]
+
+
 def build_parser() -> argparse.ArgumentParser:
     # Version selection belongs to the exact-token scan, not argparse actions.
     # Document it statically without introducing a new abbreviation candidate.
-    parser = argparse.ArgumentParser(
+    parser = _PercentArgumentParser(
         prog="wordfreq", epilog="--version: show the version and exit."
     )
     parser.add_argument("filename")
@@ -97,6 +105,7 @@ def build_parser() -> argparse.ArgumentParser:
               "normalization; apply the same length condition to numbers. "
               "Omitted: no length exclusions."),
     )
+    parser.add_argument("--percent", action="store_true", default=False)
     return parser
 
 
@@ -141,8 +150,10 @@ def main(argv: list[str] | None = None) -> None:
     if args.exclude_short:
         tokens = filter_short_words(tokens)
     counts = count_words(tokens, excluded)
+    total = sum(counts.values()) if args.percent else None
     pairs = top_words(filter_counts(counts, args.min_count), args.top)
-    output = format_json(pairs) if args.format == "json" else format_text(pairs)
+    formatter = format_json if args.format == "json" else format_text
+    output = formatter(pairs, total=total) if args.percent else formatter(pairs)
     sys.stdout.write(output)
     sys.exit(0)
 
