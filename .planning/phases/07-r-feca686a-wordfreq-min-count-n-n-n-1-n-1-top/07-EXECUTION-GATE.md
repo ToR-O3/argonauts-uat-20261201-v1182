@@ -67,3 +67,21 @@ The official config query returns mode=interactive. There is no saved matching a
 
 07-02/03 are not executed. Initial readiness named skips were07-02 awaiting07-01 and07-03 awaiting07-01/02; re-query on resume before dispatch. Full suite/post-wave/phase gates/verifier have not run because the plan-local acknowledgment is reached first. Human_needed is not claimed forPhase07. STATE/ROADMAP/REQUIREMENTS Pending and all existing UAT results stay untouched per saved notes and PLAN boundary. Next phase/step, phase.complete, push/PR/merge are not performed.
 
+## Resume checkpoint — issues_review_gate (07-02 completed)
+
+The latest saved I1 response acknowledges the 07-01 resolved python3 -c execution restriction and permits recording equivalent resolved execution restrictions in 07-02/03. It was applied; no setting was changed. An initial bare gsd_run was unavailable, so the previously documented absolute installed node shim was used successfully (same resolved execution restriction class).
+
+Fresh official init: 3 plans, 1 summary, incomplete07-02/03, zero duplicate threat IDs. Initial phase-plan-index:07-02 ready=true; named skip07-03 ready=false awaiting07-02. Per ready-wave-gate, do not dispatch initially not-ready07-03 during this run.07-02 safe-resume evaluation resolved no matching commits before execution; current branch is not protected; isolation=none/use_worktrees=false; no execute:pre or wave:pre hooks. Inline threshold3 matches the plan's3tasks. Saved Previous Issues=Proceed anyway and the start permission remain applicable without accepting Phase06.
+
+07-02 completed3/3 tasks as test-only characterization, no production edits. V3 tracer2 passed in0.29s and re-ran2 in0.25s before expansion. V4 first returned14 failed/20 passed because the test expectation omitted argparse's `argument ` prefix; corrected the test only, then34 passed in2.25s. V5 first-GREEN31 passed in2.37s. V6 first-GREEN22 passed in5.10s. Focused637 passed in57.18s, no skip/xfail,89 new cases. Each task's quick8 passed. Task commits be74e7d/5f087b8/2c9eaef; committed SUMMARY c7cfbe1. Official evaluation-scope resolves all4 on this branch, unreachable=[] and unparsedSummaries=[].
+
+A second disclosed process issue: the per-plan base ledger was written immediately after task1 commit rather than before it. The base8336cbd was independently captured before edits and confirmed equal to HEAD^ after task1; measured commit count3 and diff15604chars/3901tokens are grounded, not estimated. The SUMMARY records this deviation.
+
+Official issues_review_gate text remains verbatim:
+
+> If SUMMARY "Issues Encountered" ≠ "None": yolo → log and continue. Interactive → present issues, wait for acknowledgment.
+
+The test-oracle correction and late ledger record are NOT the same resolved execution restriction previously acknowledged. No saved response acknowledges these new issues, so stop at this gate rather than broadening the user's answer. This gate supplies no predefined options or recommendation. Request acknowledgment of the disclosed issues; do not fabricate a menu or approval.
+
+07-03, full/post-wave build and test, phase security/review/regression/verifier and Phase07 human_needed determination remain unexecuted. STATE/ROADMAP/REQUIREMENTS and all old UAT results remain unchanged. No phase.complete, next phase/step, push/PR/merge. After acknowledgment, re-query safe-resume and fresh plan-index before resuming.
+
