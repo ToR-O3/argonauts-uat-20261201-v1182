@@ -15,7 +15,7 @@ updated: "2026-12-03"
 - [Vision — 製品の位置付け](#vision)
 - [Users and journeys — 利用者と用途](#users-and-journeys)
 - [Glossary — 用語](#glossary)
-- [Features and requirements — 既存機能 FR-1〜FR-12](#features-and-requirements)
+- [Features and requirements — 既存機能 FR-1〜FR-16](#features-and-requirements)
 - [Rules — 共通規則 RULE-1〜RULE-3](#rules)
 - [Non-goals — 対象外](#non-goals)
 - [MVP scope — 範囲](#mvp-scope)
@@ -29,11 +29,13 @@ updated: "2026-12-03"
 
 依頼者と後続の要求整理担当が、現時点の機能と未決事項を区別して扱えるようにするinitiativeレベルのPRD。目的、利用者、既存機能、共通規則、対象外を記録し、細かな要求、設計、実装手順は決めない。
 
-初版では `README.md`、`pyproject.toml` と `wordfreq/` のコードから既存能力を整理した。版表示の根拠は `_bmad-output/initiative-r-99801ac1/prd/prd-r-99801ac1.md`、除外ファイル機能の根拠は `_bmad-output/initiative-r-f410a419/prd/prd-r-f410a419.md`。今回は `_bmad-output/initiative-r-6d12270f/prd/prd-r-6d12270f.md` と現行コードを照合し、短い語の除外、数字の集計、そのヘルプ案内を一覧に加える。細かな要求は各変更要求PRDと下位仕様に残す。検証状況はSuccess metrics節を参照し、本工程で機能試験を再実行したとは主張しない。
+初版では `README.md`、`pyproject.toml` と `wordfreq/` のコードから既存能力を整理した。版表示の根拠は `_bmad-output/initiative-r-99801ac1/prd/prd-r-99801ac1.md`、除外ファイル機能の根拠は `_bmad-output/initiative-r-f410a419/prd/prd-r-f410a419.md`、短い語の除外と数字算入の根拠は `_bmad-output/initiative-r-6d12270f/prd/prd-r-6d12270f.md`。今回は `_bmad-output/initiative-r-feca686a/prd/prd-r-feca686a.md` と現行コード・READMEを照合し、最小出現回数の絞り込み、上位選択との併用、ヘルプとREADMEの案内を一覧に加える。細かな要求は各変更要求PRDと下位仕様に残す。検証状況はSuccess metrics節を参照し、本工程で機能試験を再実行したとは主張しない。
 
 ## Vision
 
 `wordfreq` は、今回、受入試験用の既存機能を記録する対象として扱う（OQ-1の回答）。ファイルから語の出現頻度を集計し、上位の語と件数を出力するコマンドライン機能がある。版の確認とその案内、ファイルで指定した語の除外に加え、短い語を除外する機能とヘルプ案内も備える。数字だけの語も集計対象に含める。入力テキスト自体は編集しない。機能の存在は、任意指定・未指定互換の方針の承認を意味しない（OQ-4）。
+
+最小出現回数を指定して頻度結果を絞り込み、その結果から上位の語を選ぶ機能も備える。指定方法はヘルプとREADMEで確認できる。
 
 今回の文書化の目的は、既存機能を起点に範囲を共有し、後続工程で根拠のない機能や利用者像が追加されることを防ぐこと。実利用向けの製品企画には広げない。
 
@@ -47,6 +49,8 @@ updated: "2026-12-03"
 
 短い語を除く集計は FR-10、数字だけの語の集計は FR-11、短い語の除外方法のヘルプ案内は FR-12 に対応する。任意指定と未指定時の従来動作は実装に存在するが、依頼者による方針の再確認は未了である。
 
+出現回数の少ない語を除いた結果の確認は FR-13、絞り込み後の上位結果の取得は FR-14 に対応する。指定方法はヘルプ（FR-15）とREADMEの使い方（FR-16）で確認する。
+
 ## Glossary
 
 | 用語 | この文書での意味 |
@@ -55,6 +59,7 @@ updated: "2026-12-03"
 | 入力ファイル | 既存のコマンドラインから指定する、UTF-8として読むファイル。 |
 | 語 | 既存実装が抽出し、大文字・小文字の差を正規化する集計単位。自然言語の形態素と同じとは限らない。 |
 | 頻度結果 | 語とその出現件数の組。 |
+| 最小出現回数 | 結果に残す語の出現件数の下限。最小出現回数の変更要求PRDで定義された条件を指す。 |
 | 上位結果 | 頻度結果のうち、件数順に選ばれた指定件数以内の組。 |
 | 版表示 | 実行対象のwordfreqの版を示す表示。詳細は変更要求PRDの用語と規則に従う。 |
 | ヘルプ案内 | コマンドラインの選択肢と用途を知らせる説明。 |
@@ -81,12 +86,18 @@ updated: "2026-12-03"
 | FR-10 | 短い語の除外 | 固定値2文字による除外を選んだ頻度結果に、短い語が含まれない。任意指定・未指定互換の方針の承認は OQ-4 待ち。 | `wordfreq/__main__.py`、`wordfreq/aggregator.py`、短い語の変更要求PRDのFeatures and requirements節 |
 | FR-11 | 数字だけの語の集計 | 長さ条件を満たす数字だけの語を、正しい出現件数で得られる。 | `wordfreq/tokenizer.py`、`wordfreq/aggregator.py`、短い語の変更要求PRDのFeatures and requirements節 |
 | FR-12 | 短い語の除外方法のヘルプ案内 | ヘルプから短い語の除外の用途と指定方法を確認できる。 | `wordfreq/__main__.py`、短い語の下位仕様の「切替のヘルプ表示」節 |
+| FR-13 | 最小出現回数による絞り込み | 指定した最小出現回数を満たす語に絞った頻度結果を得られる。 | `wordfreq/__main__.py`、`wordfreq/aggregator.py`、最小出現回数の変更要求PRDのFeatures and requirements節「絞り込み」 |
+| FR-14 | 絞り込み後の上位選択 | 最小出現回数で絞った頻度結果から上位結果を得られる。 | `wordfreq/__main__.py`、`wordfreq/aggregator.py`、最小出現回数の変更要求PRDのFeatures and requirements節「上位結果」 |
+| FR-15 | 最小出現回数のヘルプ案内 | ヘルプから最小出現回数の指定方法と用途を確認できる。 | `wordfreq/__main__.py`、最小出現回数の変更要求PRDのFeatures and requirements節「ヘルプ」 |
+| FR-16 | 最小出現回数の使い方案内 | READMEの使い方から最小出現回数の説明と使用例を確認できる。 | `README.md`、最小出現回数の変更要求PRDのFeatures and requirements節「README」 |
 
 この表の「変更要求PRD」は `_bmad-output/initiative-r-99801ac1/prd/prd-r-99801ac1.md` を指す。新しい製品能力番号は既存番号を維持して追加したもので、参照先の要求番号を置き換えない。版の表示値・一致基準・併用時の優先は同PRDのRules節を参照し、ここで再定義しない。引数の境界条件、失敗時の扱い、取得方式は同変更の仕様・設計に残す。
 
 「除外機能の変更要求PRD」は `_bmad-output/initiative-r-f410a419/prd/prd-r-f410a419.md` を指す。除外ファイルの行規則・正規化・不存在時の扱いは同PRDのRules節、その他の境界条件は同PRDのReview handoff節と `openspec/specs/word-exclusion/spec.md` を参照し、この能力一覧では再定義しない。FR-7〜FR-9の存在は、案内文意の人間受容やフェーズ受入完了を意味しない。
 
 「短い語の変更要求PRD」は `_bmad-output/initiative-r-6d12270f/prd/prd-r-6d12270f.md`、下位仕様は `openspec/specs/short-word-filter/spec.md` を指す。固定値2文字と数字算入の個別回答は維持する。文字数・引数・出力・失敗時の詳細はここで再定義しない。下位仕様の省略形シナリオと実装には未解消のずれがあり、Phase06の `06-SOURCE-AUDIT.md` と `06-VERIFICATION.md` が保存済み回答に基づく限定変更を記録している。下位仕様を無条件に実装一致・受入済みとは扱わない。
+
+「最小出現回数の変更要求PRD」は `_bmad-output/initiative-r-feca686a/prd/prd-r-feca686a.md`、下位仕様は `openspec/specs/minimum-count-filter/spec.md` を指す。閾値の包含、既定値、省略時の互換性、下限エラー、上位選択との順序などの詳細は同PRDのRules節と下位仕様に残し、ここでは再定義しない。FR-13〜FR-16の存在は、人間による分類・案内文意の受容やPhase07完了を意味しない。
 
 ## Rules
 
@@ -102,7 +113,7 @@ updated: "2026-12-03"
 
 ## MVP scope
 
-今回の対象は FR-1〜FR-12 の現状記録と、受入試験用途の検証方針の共有。新規MVPのリリース計画ではない。既存能力の削減や優先順位付けは行わない。可変の最小文字数、数字除外の切替、ストップワード辞書、文字種全般のフィルターは追加対象にしない。短い語の機能についてREADME案内の追加も要求しない。
+今回の対象は FR-1〜FR-16 の現状記録と、受入試験用途の検証方針の共有。新規MVPのリリース計画ではない。既存能力の削減や優先順位付けは行わない。可変の最小文字数、数字除外の切替、ストップワード辞書、文字種全般のフィルターは追加対象にしない。短い語の機能についてREADME案内の追加も要求しない。
 
 実利用向けの企画・初期リリース範囲・時期・優先順位の決定は今回の対象外。このPRDを根拠にリリースを約束しない。
 
@@ -117,6 +128,8 @@ updated: "2026-12-03"
 FR-7〜FR-9の成功判定と、除外指定のない既存利用を悪化させない指標は、除外機能の変更要求PRDのSuccess metrics節を参照する。実装後の `.planning/phases/05-r-f410a419-wordfreq-exclude-file-file-1-1-file/05-VERIFICATION.md` は、独立全609試験の合格と13/15項目の確認を報告し、最終判定は `human_needed` としている。案内文意の確認2件、要求分類3件、禁止事項の確認2件は `05-UAT.md` に全7件pendingで残る。これらはPhase 04の既存4件とは別であり、この更新ではいずれも受容・解除しない。試験件数は参照報告の記録であって、本工程の再実行結果ではない。
 
 FR-10〜FR-12の成功判定と既存集計を悪化させない指標は、短い語の変更要求PRDのSuccess metrics節とPhase06検証報告（`.planning/phases/06-r-6d12270f-wordfreq-2026/06-VERIFICATION.md`）を参照する。同報告は動作10/10の確認を報告する一方、最終判定は `human_needed`。`06-UAT.md` の6件（任意指定・未指定互換の再確認、要求分類2件、禁止事項確認2件、help・診断の明瞭さ）は未受容のままである。既存Phase04/05の未受容事項とは別に保持し、本更新では解除しない。動作の確認結果を依頼者の承認や新たなOS・Python対応保証へ読み替えない。
+
+FR-13〜FR-16の成功判定と既存結果を悪化させない指標は、最小出現回数の変更要求PRDのSuccess metrics節を参照する。Phase07検証報告（`.planning/phases/07-r-feca686a-wordfreq-min-count-n-n-n-1-n-1-top/07-VERIFICATION.md`）は13/13項目、独立した新機能279ケースの合格を報告し、配布群込み全1067試験の合格は親工程の実行結果として区別している。最終判定は `human_needed`。同じ場所の `07-UAT.md` には未分類edge4件が全件pendingで残り、分類と利用者向け案内の受容は未了である。本更新はそれらや旧Phase04〜06の未受容を解除せず、試験を再実行したとも扱わない。新たなOS・Python対応や配布保証も追加しない。
 
 ## Change boundary
 

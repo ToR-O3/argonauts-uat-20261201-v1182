@@ -17,12 +17,17 @@
       "number": "6",
       "name": "r-6d12270f wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。",
       "status": "in_progress"
+    },
+    {
+      "number": "7",
+      "name": "r-feca686a wordfreq に --min-count N の選択肢を足す。出現回数が N 回より少ない単語を結果から外す（ちょうど N 回の単語は残す）。既定は 1 で、指定しない時の結果は今と同じ。N が 1 より小さい時は、--top と同じく",
+      "status": "pending"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step (verify)",
-    "reason": "Phase 3 of 3 · 0% · ready to verify"
+    "reason": "Phase 4 of 4 · 0% · ready to verify"
   },
-  "updated_at": "2026-12-02T18:22:00.583Z"
+  "updated_at": "2026-12-02T20:28:48.292Z"
 }

@@ -4,11 +4,11 @@ type: architecture-spine
 purpose: build-substrate
 altitude: initiative
 paradigm: pipes-and-filters
-scope: 受入試験用wordfreqのFR-1〜FR-12を横断する一貫性契約
+scope: 受入試験用wordfreqのFR-1〜FR-16を横断する一貫性契約
 status: final
 created: '2026-12-01'
 updated: '2026-12-03'
-binds: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-6, FR-7, FR-8, FR-9, FR-10, FR-11, FR-12, RULE-1, RULE-2, RULE-3]
+binds: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-6, FR-7, FR-8, FR-9, FR-10, FR-11, FR-12, FR-13, FR-14, FR-15, FR-16, RULE-1, RULE-2, RULE-3]
 sources:
   - ../prd/prd-product.md
   - ../../../README.md
@@ -38,6 +38,11 @@ sources:
   - ../../../.planning/phases/06-r-6d12270f-wordfreq-2026/06-SOURCE-AUDIT.md
   - ../../../.planning/phases/06-r-6d12270f-wordfreq-2026/06-VERIFICATION.md
   - ../../../.planning/phases/06-r-6d12270f-wordfreq-2026/06-UAT.md
+  - ../../initiative-r-feca686a/prd/prd-r-feca686a.md
+  - ../../initiative-r-feca686a/architecture-r-feca686a/architecture-r-feca686a.md
+  - ../../../openspec/specs/minimum-count-filter/spec.md
+  - ../../../.planning/phases/07-r-feca686a-wordfreq-min-count-n-n-n-1-n-1-top/07-VERIFICATION.md
+  - ../../../.planning/phases/07-r-feca686a-wordfreq-min-count-n-n-n-1-n-1-top/07-UAT.md
 ---
 
 # Architecture Spine — wordfreq
@@ -50,7 +55,7 @@ sources:
 
 ### AD-1 — 合成と依存方向 [ADOPTED]
 
-- **Binds:** FR-1〜FR-12の全モジュールと案内。
+- **Binds:** FR-1〜FR-16の全モジュールと案内。
 - **Prevents:** 能力ごとのCLI実装、取得処理に依存する集計、整形からの再集計。
 - **Rule:** 合成は `wordfreq.__main__` のみが所有する。`sources`、`tokenizer`、`aggregator`、`formatters` は相互にimportせず、CLIにも依存しない。取得を除く集計段は渡された値を変換するだけで、ファイルや標準入出力にアクセスしない。版取得はAD-5の独立した読取り境界であり、既存段との相互importを許さない。次図は実行順ではなく許可するプロジェクト内依存を示す。
 
@@ -65,7 +70,7 @@ flowchart TD
 
 ### AD-2 — 段間データと意味の所有 [ADOPTED]
 
-- **Binds:** FR-1〜FR-4、FR-7、FR-10・FR-11のデータ受け渡し。
+- **Binds:** FR-1〜FR-4、FR-7、FR-10・FR-11、FR-13・FR-14のデータ受け渡し。
 - **Prevents:** 正規化の重複、語と件数の逆転、形式別の再ソート、共有データの破壊。
 - **Rule:** 次表の型と責務を既存段間契約として扱い、正規化はtokenizer、件数と並び順はaggregator、直列化はformattersに属する。各呼出しの結果は呼出し元に返し、プロセス横断の共有状態に保存しない。集計・上位選択・整形は呼出し元のCounterやリストを変更しない。下流は正規化・再集計・再ソートを行わず順序を保持する。CLIが取得済みの値を次表の境界で接続する。表の行順はファイル取得順を示さず、除外指定時の実行順はAD-6の参照契約に従う。表のソート・空結果などの値は現状記録であり、後続epicの受入判断を先取りしない。
 
@@ -76,7 +81,8 @@ flowchart TD
 | iter_exclusion_words → count_words | `frozenset[str]`（受取型は `AbstractSet[str]`） | tokenizerが行全体を共通casefoldで正規化した集合。CLIが別引数として渡す |
 | tokenizer → count_words | `Iterable[str]`（実装はIterator） | 既定はUnicodeの `\w+` を抽出し、入力順にcasefold。一度消費する |
 | tokenizer → filter_short_words → count_words（短語除外有効時） | `Iterable[str]` → `Iterator[str]` | 正規化済みの語に固定長条件のみ適用。生存語の値・順序・重複を保持し、除外集合は別引数のまま |
-| count_words → top_words | `Counter[str]` | 正規化済みの語をキー、出現件数を整数値とする |
+| count_words → filter_counts | `Counter[str]` | 正規化済みの語をキー、出現件数を整数値とする |
+| filter_counts → top_words | 新しい `Counter[str]` | 検証済み閾値以上の項目のみを元の語・件数で保持する。元Counterは変更しない |
 | top_words → formatter | `list[tuple[str, int]]` | `(word, count)`、件数降順・同数時は語の昇順、CLIで検証済みの正のn件以内 |
 | formatter → CLI | `str` | textは件数・タブ・語・改行。JSONは順序付き配列の各要素をword/countとしASCIIエスケープ＋末尾改行。空はtextが空文字列、JSONが `[]` ＋改行 |
 
@@ -84,13 +90,13 @@ flowchart TD
 
 ### AD-3 — 入出力・失敗・終了の単一所有 [ADOPTED]
 
-- **Binds:** FR-1、FR-3〜FR-12と全段の失敗伝達。
+- **Binds:** FR-1、FR-3〜FR-16と全段の失敗伝達。
 - **Prevents:** 下位モジュールの終了処理、JSONへの診断混入、失敗前の部分結果出力。
 - **Rule:** CLIのみが引数検証、stdout/stderrへの書込み、プロセス終了を決める。FileSourceは入力を読み取るだけで、`OSError` / `UnicodeDecodeError` を `InputError` に包んでCLIへ返す。通常集計では引数検証後、除外指定があれば除外取得・正規化を先に完了し、その後に入力を読み、全段の結果を整形してからstdoutに書く。既存の扱いは成功0、入力取得エラー1、引数不正2であり、取得・引数の失敗時に頻度結果をstdoutへ出さない。版表示は通常解析・検証・入力取得より先に選択する別経路で、成功0、版取得・出力失敗1。版表示の詳細な優先・ストリーム・終了時処理は版feature（r-99801ac1）のAD-101/AD-103、除外の優先・失敗は除外feature（r-f410a419）のAD-105に従う。下位の取得・変換・整形は文字列や値、例外を返し、printやexitをしない。
 
 ### AD-4 — 記録と承認・検証の境界 [ADOPTED]
 
-- **Binds:** RULE-1〜RULE-3、FR-1〜FR-12の後続作業。
+- **Binds:** RULE-1〜RULE-3、FR-1〜FR-16の後続作業。
 - **Prevents:** 現状のコード記録を新規要求や実行済み合格と誤認すること、無承認の互換性保証。
 - **Rule:** 本契約はPRD確定の受入試験用途・実施者・既存能力検証方針の下でのみ用いる。既存コード、テスト、パッケージ定義、公開動作は本工程で変更しない。境界条件は後続要求整理担当Sofiaが対応epicでコードと照合して受入条件化し、その具体化と実試験なしに実装・検証完了と扱わない。既存の細部を変える提案は新たな要求判断として分離する。将来のサポート保証は与えない。
 
@@ -110,13 +116,23 @@ flowchart TD
 
 - **Binds:** FR-10〜FR-12、正規化・選別・除外集合計数・上位選択・ヘルプ。
 - **Prevents:** 正規化前やtop後の選別、数字だけの別経路、二重正規化、除外ファイルとの接続喪失、形式別フィルター、独自parserによる既存引数の横取り。
-- **Rule:** `aggregator.filter_short_words(tokens: Iterable[str]) -> Iterator[str]` が正規化済み語の固定長選別を所有し、`len(token) >= 2` だけを条件に遅延・単一走査で返す。閾値引数、再抽出、casefold、追加Unicode正規化、数字判定・数値変換、入出力、共有状態を持たない。CLIが `iter_tokens` →有効時のみ `filter_short_words` → `count_words(tokens, excluded)` → `top_words` →共通formatterを合成する。生存語の値・入力順・全出現を保持し、未指定時は従来の直接計数経路とする。AD-6の正規化済み除外集合と既存1引数・2引数計数API、AD-5の版分岐は維持する。
+- **Rule:** `aggregator.filter_short_words(tokens: Iterable[str]) -> Iterator[str]` が正規化済み語の固定長選別を所有し、`len(token) >= 2` だけを条件に遅延・単一走査で返す。閾値引数、再抽出、casefold、追加Unicode正規化、数字判定・数値変換、入出力、共有状態を持たない。CLIが `iter_tokens` →有効時のみ `filter_short_words` → `count_words(tokens, excluded)` → AD-8の `filter_counts` → `top_words` →共通formatterを合成する。生存語の値・入力順・全出現を保持し、未指定時は従来の直接計数経路とする。AD-6の正規化済み除外集合と既存1引数・2引数計数API、AD-5の版分岐は維持する。
 
 既存接続と選別APIは現行コードで確認済みである。ただし本ADの任意指定・未指定互換は製品PRD OQ-4 / feature PRD Assumptions節（06-UATでA1と呼ぶ）の未確認仮定に従う条件付き契約であり、方針の追加承認を意味しない。`[ADOPTED]`へ昇格しない。採用判断が変わる場合は要求と本契約を整合させてから下位を変更する。固定値2文字と数字算入の個別回答は変更しない。
 
 詳細は短語feature（r-6d12270f）のAD-101/AD-102と規約を参照する。長さはcasefold後のUnicodeコードポイント数、既存の語の単位・表記を維持する。切替は既存単一parserの `--exclude-short`（値なし、`store_true`、既定False）で、helpは任意指定・正規化後2文字未満・数字も同条件を静的に案内する。新しい事前走査、alias、別parser、グローバル設定を作らない。版選択の既存先行走査は変更しない。
 
 引数統合には保存済みG2回答（`06-CONTEXT.md` D-07、`06-VERIFICATION.md`）の限定変更を適用する。完全一致の `--exclude FILE` は除外ファイル機能であり短語aliasではない。`--ex` 等の曖昧prefixは標準argparseで終了2、一意な `--exclude-s` は短語切替となる。`allow_abbrev`を無効化せず、既存オプションを改称しない。公開OpenSpecの「一意な省略形」シナリオには古い期待が残るため、その箇所だけを回答通り読み替え、残る仕様を弱めない。原文のずれを解消済みとは扱わない。FR-10〜FR-12は製品能力番号であり、下位FR-101/FR-102を置き換えない。
+
+### AD-8 — 集計済み頻度の選別と案内を共通経路へ接続する [ADOPTED]
+
+- **Binds:** FR-13〜FR-16、集計・頻度選別・上位選択・CLI・ヘルプ・README。
+- **Prevents:** 集計前やtop後の頻度選別、形式別フィルター、元Counterの破壊、独自数値parser、案内と実行経路の分岐。
+- **Rule:** `aggregator.filter_counts(counts: Counter[str], min_count: int) -> Counter[str]` が集計済み頻度の選別を単独所有する。CLIで検証済みの1以上の整数を受け、件数が閾値以上の項目だけを元の語・件数のまま新Counterへ返す。空入力・全件除外も新しい空Counterとし、呼出し元の値を変更せず、I/O・共有状態・再正規化を持たない。CLIのみが `iter_tokens` →有効時の短語選別→ `count_words(tokens, excluded)` → `filter_counts` → `top_words` →共通formatterを合成する。省略時も閾値1を渡し、明示1と省略の既存結果をtext/JSONとも維持する。既存1引数・2引数計数API、topの件数降順・同数時語昇順、出力形式・空結果、版先行分岐は変更しない。候補不足を除外語で補充しない。短語の方針未確定はAD-7/OQ-4のままであり、最小出現回数の既定1・省略互換は明示要求として区別する。
+
+引数は既存単一parserの `--min-count`（`type=int`、`default=1`、`metavar="N"`、通常store）へ統合し、新たな事前走査や独自整数変換を作らない。解析完了後はtop下限→min_count下限→空の除外FILE→除外取得・正規化→入力取得の順とし、整数変換・欠落・help終端は標準argparseに委ねる。min_countが1未満なら `parser.error("--min-count must be >= 1")`、終了2・結果stdoutなしとする。静的helpとREADMEの英語Usageは同じ閾値・包含・既定・top前適用を案内する。
+
+詳細な数値表記・重複・優先・help照合は最小出現回数feature（r-feca686a）のAD-101/AD-102、READMEの原文コマンド・入力・実タブ/LF期待bytes・既存sample保護と成否によらない自作sample削除は同AD-103に従う。現行公開正本は `openspec/specs/minimum-count-filter/spec.md`、保存版は `openspec/changes/archive/2026-12-03-r-feca686a/specs/minimum-count-filter/spec.md`。下位spineの旧change参照や「新設対象」は設計当時の記録として読み、本書から旧パスへ依存しない。FR-13〜FR-16は製品能力番号であり、下位FR-101〜FR-104を置き換えない。
 
 ## Structural Seed
 
@@ -143,6 +159,8 @@ flowchart LR
 
 2026-12-03に公式Python 3.14文書の [argparse](https://docs.python.org/3.14/library/argparse.html#allow-abbrev) と [str.casefold](https://docs.python.org/3.14/builtins/stdtypes.html#str.casefold) をWeb確認した。一意な長いオプションの省略を既定で認めることと、casefoldによる `ß` → `ss` の変換を本文で照合した。配信文書は3.14.10、作業版3.14.9とは区別する。選別・parserの使用箇所は現行コードで照合し、新しい技術・版・サポート範囲を採択しない。
 
+2026-12-03の本更新では公式Python 3.14の [argparse](https://docs.python.org/3.14/library/argparse.html) と [collections.Counter](https://docs.python.org/3.14/library/collections.html#collections.Counter) をWeb取得し、標準parserの型変換・一意省略と計数用dict派生型の用途を確認した。現行の `type=int/default=1` と新Counter生成はコードでも照合した。新技術・新しい版固定・対応保証は採択しない。
+
 ## Capability → Architecture Map
 
 | Capability / Area | Lives in | Governed by |
@@ -159,6 +177,10 @@ flowchart LR
 | FR-10 短い語の除外 | __main__、aggregator.filter_short_words | AD-1〜AD-4、AD-6、AD-7、短語feature AD-101/AD-102、製品PRD OQ-4 |
 | FR-11 数字だけの語の算入 | tokenizer、aggregator、__main__ | AD-2、AD-4、AD-7、短語feature AD-101と語・数字の規約 |
 | FR-12 短語除外のヘルプ | __main__.build_parser | AD-3、AD-4、AD-7、短語feature AD-102、製品PRD OQ-4 |
+| FR-13 最小出現回数の絞り込み | aggregator.filter_counts、__main__ | AD-1〜AD-4、AD-8、最小出現回数feature AD-101/AD-102 |
+| FR-14 絞り込み後の上位選択 | aggregator.top_words、__main__ | AD-2、AD-4、AD-8、最小出現回数feature AD-101 |
+| FR-15 最小出現回数のヘルプ | __main__.build_parser | AD-3、AD-4、AD-8、最小出現回数feature AD-102 |
+| FR-16 最小出現回数の使い方案内 | README.md Usage | AD-4、AD-8、最小出現回数feature AD-103 |
 | RULE-1〜RULE-3 根拠・判断・詳細化 | PRD、後続epic、検証記録 | AD-4 |
 
 ## Deferred
@@ -190,3 +212,7 @@ feature spineのsourcesにはarchive前のOpenSpec changeパスが残る。現�
 短語feature spineの「新設予定」は設計当時の記録として読む。現行APIと接続はAD-7へ反映したが、コード・試験・下位文書は本工程で変更しない。公開仕様は `openspec/specs/short-word-filter/spec.md`、保存版は `openspec/changes/archive/2026-12-03-r-6d12270f/specs/short-word-filter/spec.md`。省略形の原文ずれにはAD-7の限定読み替えを適用し、整合修正済みとは扱わない。
 
 `06-VERIFICATION.md` は動作10/10の確認を報告する一方、最終判定は `human_needed`。`06-UAT.md` の6件（A1任意指定・未指定互換の再確認、要求分類E-06-01/E-06-02、禁止事項P-06-01/P-06-02、help・診断の明瞭さ）は全てpendingのまま維持する。G2の引数統合回答はA1の承認ではなく、I1のmanual-only処置も分類・禁止事項確認・受容完了ではない。OQ-4はそのA1と同じ採用判断で、別の決定を増やさない。既存Phase04/05の人間待ちと別に残し、新しいOS/Python対応保証へ読み替えない。本工程では機能試験を再実行せず、数値は保存報告の引用である。受入時は公式照会でfreshnessを再確認する。
+
+### 最小出現回数の既存受容待ち
+
+`07-VERIFICATION.md` は13/13項目と独立新機能279ケースの合格を報告し、配布群込み全1067試験は親工程の実行結果として区別する。最終判定は `human_needed`。`07-UAT.md` のE-07-01〜E-07-04（REQ-08〜REQ-11に対応する分類・診断・help・README案内の受容）は全4件pending、unclassified/unresolved/nullのままとする。保存済みmanual-only処置も自動試験合格も人間受容へ昇格させない。旧Phase04〜06の未受容は別に維持し、本工程では試験再実行・分類変更・phase完了・新たな対応保証を行わない。受入時には公式照会でfreshnessを再確認する。新規の技術判断待ちはなく、既存OQ-4だけを同じ問いとして引き継ぐ。

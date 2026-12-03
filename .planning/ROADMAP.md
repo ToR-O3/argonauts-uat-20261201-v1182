@@ -13,6 +13,7 @@
 | 4. r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定 | 7/7 | In Progress | - |
 | 5. r-f410a419 wordfreq に --exclude FILE の選択肢を足す。FILE には集計から外す単語を1行に1語で書く（空行と # で始まる行は読み飛ばす）。大文字と小文字は区別しない（今の集計と同じく小文字にそろえて比べる）。FILE が無 | 4/4 | In Progress | - |
 | 6. r-6d12270f wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。 | 3/3 | In Progress | - |
+| 7. r-feca686a wordfreq に --min-count N の選択肢を足す。出現回数が N 回より少ない単語を結果から外す（ちょうど N 回の単語は残す）。既定は 1 で、指定しない時の結果は今と同じ。N が 1 より小さい時は、--top と同じく | 0/3 | Planned (execution gated) | - |
 
 ### Phase 4: r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定
 
@@ -77,3 +78,20 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [x] 06-03-PLAN.md — 引数/入力失敗/helpとG2限定alias上書き・既存全回帰
+
+### Phase 7: r-feca686a wordfreq に --min-count N の選択肢を足す。出現回数が N 回より少ない単語を結果から外す（ちょうど N 回の単語は残す）。既定は 1 で、指定しない時の結果は今と同じ。N が 1 より小さい時は、--top と同じく
+
+**Goal:** wordfreq に --min-count N の選択肢を足す。出現回数が N 回より少ない単語を結果から外す（ちょうど N 回の単語は残す）。既定は 1 で、指定しない時の結果は今と同じ。N が 1 より小さい時は、--top と同じく
+**Requirements**: REQ-08, REQ-09, REQ-10, REQ-11
+**Depends on:** Phase 6
+**Plans:** 3 plans — planning verified; implementation not started; Phase06 dependency/explicit start gate remains
+
+Plans:
+**Wave 1**
+- [ ] 07-01-PLAN.md — 実CLI・純粋Counter・README原文例のtracerと包含/既定互換/段順
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 07-02-PLAN.md — 引数・数値文法・反復・省略形・巨大整数・help/version
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 07-03-PLAN.md — 取得失敗・短語/FILE合成・README保護対照・全回帰

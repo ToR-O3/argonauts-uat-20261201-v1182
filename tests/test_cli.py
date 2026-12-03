@@ -28,6 +28,898 @@ def run_cli_bytes(*args, cwd=ROOT, env=None):
     )
 
 
+@pytest.mark.parametrize("output_format,expected", [
+    ("text", b"3\tapple\n2\tbanana\n"),
+    ("json", b'[{"word": "apple", "count": 3}, {"word": "banana", "count": 2}]\n'),
+])
+def test_min_count_tracer_outputs(tmp_path, output_format, expected):
+    path = tmp_path / "input.txt"
+    data = b"apple apple apple banana banana cherry"
+    path.write_bytes(data)
+    result = run_cli_bytes(path, "--min-count", "2", "--top", "5", "--format", output_format)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_min_count_input_failure_tracer(tmp_path, monkeypatch, capsysbinary, output_format):
+    from wordfreq import __main__ as cli
+
+    path = tmp_path / "invalid.txt"
+    data = b"hello\xff"
+    path.write_bytes(data)
+    args = [str(path), "--min-count", "2", "--format", output_format]
+    result = run_cli_bytes(*args)
+    assert result.returncode == 1
+    assert result.stdout == b""
+    assert os.fsencode(path) in result.stderr
+    assert b"decode" in result.stderr
+    assert len(result.stderr.splitlines()) == 1
+    assert b"Traceback" not in result.stderr
+    calls, forbidden_calls = [], []
+    original_read = cli.FileSource.read_text
+
+    def read(source):
+        calls.append(source._path)
+        return original_read(source)
+
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError("input failure must terminate before the pipeline")
+
+    monkeypatch.setattr(cli.FileSource, "read_text", read)
+    for name in ("iter_tokens", "filter_short_words", "count_words", "filter_counts",
+                 "top_words", "format_text", "format_json"):
+        monkeypatch.setattr(cli, name, forbidden)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (
+        result.returncode, result.stdout, result.stderr)
+    assert calls == [str(path)]
+    assert forbidden_calls == []
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("role", ["input", "exclude"])
+@pytest.mark.parametrize("kind,reason", [
+    ("missing", b"No such file"), ("directory", b"directory"),
+    ("permission-real", b"Permission denied"),
+    ("permission-injected", b"injected permission denied"), ("utf8", b"decode"),
+])
+def test_min_count_input_failure_matrix(tmp_path, monkeypatch, capsysbinary,
+                                        output_format, role, kind, reason):
+    import builtins
+    from wordfreq import __main__ as cli, sources
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    path.write_bytes(b"apple apple banana")
+    exclusion.write_bytes(b"BANANA\n")
+    target = path if role == "input" else exclusion
+    if kind == "missing":
+        target.unlink()
+    elif kind == "directory":
+        target.unlink()
+        target.mkdir()
+        if role == "exclude":
+            reason = b"not a regular file"
+    elif kind == "utf8":
+        target.write_bytes(b"hello\xff")
+    snapshots = {p: p.read_bytes() for p in (path, exclusion) if p.is_file()}
+    mode = target.stat().st_mode if kind == "permission-real" else None
+    args = [str(path), "--min-count", "2", "--exclude", str(exclusion),
+            "--exclude-short", "--format", output_format]
+    calls, forbidden_calls, denied_calls = [], [], []
+    original_input, original_exclusion = cli.FileSource.read_text, cli.ExclusionFileSource.read_text
+    original_open, original_os_open = builtins.open, os.open
+
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError("acquisition failure must stop before downstream work")
+
+    def read_exclusion(source):
+        assert calls == []
+        calls.append("exclude")
+        return original_exclusion(source)
+
+    def read_input(source):
+        assert calls == ["exclude"]
+        calls.append("input")
+        return original_input(source)
+
+    def denied_open(name, *args, **kwargs):
+        if not isinstance(name, int) and os.fspath(name) == str(target):
+            denied_calls.append("input")
+            raise PermissionError("injected permission denied")
+        return original_open(name, *args, **kwargs)
+
+    def denied_os_open(name, *args, **kwargs):
+        if os.fspath(name) == str(target):
+            denied_calls.append("exclude")
+            raise PermissionError("injected permission denied")
+        return original_os_open(name, *args, **kwargs)
+
+    try:
+        if mode is not None:
+            target.chmod(0)
+            try:
+                with target.open("rb"):
+                    pass
+            except PermissionError:
+                pass
+            else:
+                pytest.skip("current user bypasses chmod denial; injected control is separate evidence")
+        if kind == "permission-injected":
+            code = '''
+import builtins, os, sys
+from wordfreq import sources, __main__ as cli
+original_open, original_os_open = builtins.open, os.open
+target, role = sys.argv[1:3]
+calls = []
+def denied_open(name, *args, **kwargs):
+    if not isinstance(name, int) and os.fspath(name) == target:
+        calls.append("input")
+        raise PermissionError("injected permission denied")
+    return original_open(name, *args, **kwargs)
+def denied_os_open(name, *args, **kwargs):
+    if os.fspath(name) == target:
+        calls.append("exclude")
+        raise PermissionError("injected permission denied")
+    return original_os_open(name, *args, **kwargs)
+sources.open, sources.os.open = denied_open, denied_os_open
+try:
+    cli.main(sys.argv[3:])
+except SystemExit:
+    assert calls == [role], calls
+    raise
+'''
+            result = subprocess.run([sys.executable, "-c", code, str(target), role, *args],
+                                    cwd=ROOT, capture_output=True, timeout=10)
+        else:
+            result = run_cli_bytes(*args)
+        assert result.returncode == (1 if role == "input" else 2)
+        assert result.stdout == b""
+        assert os.fsencode(target) in result.stderr
+        assert reason in result.stderr
+        assert len(result.stderr.splitlines()) == 1
+        assert b"Traceback" not in result.stderr
+        assert (b"exclusion file:" in result.stderr) == (role == "exclude")
+        with monkeypatch.context() as patcher:
+            patcher.setattr(cli.ExclusionFileSource, "read_text", read_exclusion)
+            patcher.setattr(cli.FileSource, "read_text", read_input if role == "input" else forbidden)
+            if kind == "permission-injected":
+                patcher.setattr(sources, "open", denied_open, raising=False)
+                patcher.setattr(sources.os, "open", denied_os_open)
+            for name in ("iter_tokens", "filter_short_words", "count_words", "filter_counts",
+                         "top_words", "format_text", "format_json"):
+                patcher.setattr(cli, name, forbidden)
+            if role == "exclude":
+                patcher.setattr(cli, "iter_exclusion_words", forbidden)
+            with pytest.raises(SystemExit) as caught:
+                cli.main(args)
+        captured = capsysbinary.readouterr()
+        assert (caught.value.code, captured.out, captured.err) == (
+            result.returncode, result.stdout, result.stderr)
+        assert calls == (["exclude", "input"] if role == "input" else ["exclude"])
+        assert forbidden_calls == []
+        assert denied_calls == ([role] if kind == "permission-injected" else [])
+    finally:
+        if mode is not None:
+            target.chmod(mode)
+    for p, content in snapshots.items():
+        assert p.read_bytes() == content
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("short_option", [None, "--exclude-short", "--exclude-s"])
+@pytest.mark.parametrize("use_exclusion", [False, True])
+@pytest.mark.parametrize("minimum", [None, 1, 2])
+@pytest.mark.parametrize("top", [None, 1, 5])
+def test_min_count_composition(tmp_path, monkeypatch, capsysbinary, output_format,
+                               short_option, use_exclusion, minimum, top):
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    data = b"a a a apple apple banana banana 7 7 2026 2026 cherry"
+    path.write_bytes(data)
+    exclusion.write_bytes(b"APPLE\n")
+    # Independent fixed ordered-pair oracle; never call product formatters here.
+    words = [("a", 3), ("2026", 2), ("7", 2), ("apple", 2), ("banana", 2), ("cherry", 1)]
+    words = [(w, n) for w, n in words
+             if not (short_option and w in ("a", "7"))
+             and not (use_exclusion and w == "apple")
+             and not (minimum == 2 and w == "cherry")][:10 if top is None else top]
+    expected = ("".join(f"{n}\t{w}\n" for w, n in words).encode() if output_format == "text"
+                else (json.dumps([{"word": w, "count": n} for w, n in words]) + "\n").encode())
+    args = [str(path), "--format", output_format]
+    if short_option:
+        args += [short_option]
+    if use_exclusion:
+        args += ["--exclude", str(exclusion)]
+    if minimum is not None:
+        args += ["--min-count", str(minimum)]
+    if top is not None:
+        args += ["--top", str(top)]
+    result = run_cli_bytes(*args)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    calls, saved = [], {}
+    originals = {name: getattr(cli, name) for name in (
+        "iter_exclusion_words", "iter_tokens", "filter_short_words", "count_words",
+        "filter_counts", "top_words", "format_text", "format_json")}
+    read_input, read_exclusion = cli.FileSource.read_text, cli.ExclusionFileSource.read_text
+
+    def acquire_exclusion(source):
+        assert calls == []
+        calls.append("exclude")
+        return read_exclusion(source)
+
+    def exclusions(text):
+        assert calls == ["exclude"]
+        calls.append("exclusions")
+        saved["excluded"] = originals["iter_exclusion_words"](text)
+        assert saved["excluded"] == frozenset({"apple"})
+        return saved["excluded"]
+
+    def acquire_input(source):
+        assert calls == (["exclude", "exclusions"] if use_exclusion else [])
+        calls.append("input")
+        return read_input(source)
+
+    def tokenize(text):
+        assert text == data.decode() and calls[-1] == "input"
+        calls.append("tokens")
+        saved["tokens"] = originals["iter_tokens"](text)
+        return saved["tokens"]
+
+    def short(tokens):
+        assert short_option and calls[-1] == "tokens" and tokens is saved["tokens"]
+        calls.append("short")
+        saved["short"] = originals["filter_short_words"](tokens)
+        return saved["short"]
+
+    def count(tokens, excluded):
+        assert calls[-1] == ("short" if short_option else "tokens")
+        assert tokens is saved["short" if short_option else "tokens"]
+        assert excluded == (frozenset({"apple"}) if use_exclusion else frozenset())
+        if use_exclusion:
+            assert excluded is saved["excluded"]
+        saved["exclusion_snapshot"] = excluded.copy()
+        calls.append("count")
+        saved["counts"] = originals["count_words"](tokens, excluded)
+        saved["count_snapshot"] = saved["counts"].copy()
+        return saved["counts"]
+
+    def filter_counts(counts, threshold):
+        assert calls[-1] == "count" and counts is saved["counts"]
+        assert threshold == (1 if minimum is None else minimum)
+        calls.append("filter")
+        saved["filtered"] = originals["filter_counts"](counts, threshold)
+        assert saved["filtered"] is not counts
+        saved["filter_snapshot"] = saved["filtered"].copy()
+        return saved["filtered"]
+
+    def select(counts, n):
+        assert calls[-1] == "filter" and counts is saved["filtered"]
+        assert n == (10 if top is None else top)
+        calls.append("top")
+        saved["pairs"] = originals["top_words"](counts, n)
+        assert saved["pairs"] == words
+        return saved["pairs"]
+
+    def format_pairs(pairs):
+        assert calls[-1] == "top" and pairs is saved["pairs"]
+        calls.append("format")
+        return originals["format_" + output_format](pairs)
+
+    monkeypatch.setattr(cli.FileSource, "read_text", acquire_input)
+    monkeypatch.setattr(cli.ExclusionFileSource, "read_text", acquire_exclusion)
+    for name, observed in (("iter_exclusion_words", exclusions), ("iter_tokens", tokenize),
+                           ("filter_short_words", short), ("count_words", count),
+                           ("filter_counts", filter_counts), ("top_words", select),
+                           ("format_" + output_format, format_pairs)):
+        monkeypatch.setattr(cli, name, observed)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+    assert calls == ((["exclude", "exclusions"] if use_exclusion else []) + ["input", "tokens"]
+                     + (["short"] if short_option else []) + ["count", "filter", "top", "format"])
+    assert saved["counts"] == saved["count_snapshot"]
+    assert saved["filtered"] == saved["filter_snapshot"]
+    if use_exclusion:
+        assert saved["excluded"] == saved["exclusion_snapshot"]
+    assert path.read_bytes() == data
+    assert exclusion.read_bytes() == b"APPLE\n"
+    ambiguous = run_cli_bytes(path, "--min-count", "2", "--ex", "--format", output_format)
+    assert ambiguous.returncode == 2 and ambiguous.stdout == b""
+    assert b"ambiguous option: --ex" in ambiguous.stderr
+
+
+@pytest.mark.parametrize("first_format", ["text", "json"])
+def test_min_count_consecutive_main(tmp_path, monkeypatch, capsysbinary, first_format):
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    data = b"a a a apple apple banana banana 7 7 2026 2026 cherry"
+    path.write_bytes(data)
+    exclusion.write_bytes(b"APPLE\n")
+    retained = []
+    real_count, real_filter = cli.count_words, cli.filter_counts
+
+    def count(tokens, excluded):
+        result = real_count(tokens, excluded)
+        retained.append((result, result.copy(), excluded, excluded.copy()))
+        return result
+
+    def filter_counts(counts, minimum):
+        result = real_filter(counts, minimum)
+        assert result is not counts
+        retained.append((result, result.copy(), frozenset(), frozenset()))
+        return result
+
+    monkeypatch.setattr(cli, "count_words", count)
+    monkeypatch.setattr(cli, "filter_counts", filter_counts)
+    cases = [
+        (None, False, False, [("a", 3), ("2026", 2), ("7", 2), ("apple", 2), ("banana", 2), ("cherry", 1)]),
+        (2, True, True, [("2026", 2), ("banana", 2)]),
+        (1, False, True, [("a", 3), ("2026", 2), ("7", 2), ("banana", 2), ("cherry", 1)]),
+        (3, True, False, []),
+        (None, False, False, [("a", 3), ("2026", 2), ("7", 2), ("apple", 2), ("banana", 2), ("cherry", 1)]),
+    ]
+    for index, (minimum, short, exclude, words) in enumerate(cases):
+        output_format = first_format if index % 2 == 0 else ("json" if first_format == "text" else "text")
+        args = [str(path), "--format", output_format]
+        if minimum is not None:
+            args += ["--min-count", str(minimum)]
+        if short:
+            args += ["--exclude-short"]
+        if exclude:
+            args += ["--exclude", str(exclusion)]
+        expected = ("".join(f"{n}\t{w}\n" for w, n in words).encode() if output_format == "text"
+                    else (json.dumps([{"word": w, "count": n} for w, n in words]) + "\n").encode())
+        result = run_cli_bytes(*args)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+        captured = capsysbinary.readouterr()
+        assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+        for counts, snapshot, excluded, exclusion_snapshot in retained:
+            assert counts == snapshot and excluded == exclusion_snapshot
+        assert len({id(item[0]) for item in retained}) == len(retained)
+        assert path.read_bytes() == data
+        assert exclusion.read_bytes() == b"APPLE\n"
+
+
+def _min_count_readme_parts(readme):
+    import re
+
+    assert "## 使い方\n" in readme
+    assert "## Usage\n" in readme, "English Usage section is required"
+    usage = readme.split("## Usage\n", 1)[1].split("\n## ", 1)[0]
+    normalized = " ".join(usage.split())
+    for phrase in ("--min-count N", "default: 1", "exclude words with count < N",
+                   "keep count >= N", "N must be >= 1", "applied before top selection",
+                   "argument error", "python3", "sample.txt", "UTF-8"):
+        assert phrase in normalized
+    inputs = re.findall(r"^```text\n(.*?)^```$", usage, re.M | re.S)
+    commands = re.findall(r"^```sh\n(.*?)^```$", usage, re.M | re.S)
+    assert len(inputs) == 2, "input and raw expected-output fences are required"
+    assert len(commands) == 1
+    command = commands[0]
+    assert command == "python3 -m wordfreq sample.txt --min-count 2 --top 5\n"
+    assert inputs[0] == "apple apple apple banana banana cherry\n"
+    assert inputs[1].encode("utf-8") == b"3\tapple\n2\tbanana\n"
+    return inputs[0].encode("utf-8"), command, inputs[1].encode("utf-8")
+
+
+def _run_min_count_readme_example(root, fallback, readme, runner=subprocess.run):
+    import shlex
+
+    data, command, expected = _min_count_readme_parts(readme)
+    sample = root / "sample.txt"
+    # lexists also protects a dangling symlink; exclusive creation closes races.
+    if os.path.lexists(sample):
+        shutil.copytree(root / "wordfreq", fallback / "wordfreq")
+        shutil.copy2(root / "README.md", fallback / "README.md")
+        root = fallback
+        sample = root / "sample.txt"
+    created = False
+    try:
+        with sample.open("xb") as stream:
+            created = True
+            stream.write(data)
+        result = runner(shlex.split(command), shell=False, cwd=root,
+                        capture_output=True, timeout=10)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+        return root
+    finally:
+        if created:
+            sample.unlink()
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("case", [
+    "success", "mismatch", "exception", "timeout", "command-semicolon",
+    "command-substitution", "expected-spaces", "expected-crlf", "input-data",
+])
+def test_min_count_readme_safety(tmp_path, monkeypatch, existing, case):
+    original_readme = (ROOT / "README.md").read_bytes()
+    readme = original_readme.decode("utf-8")
+    root, fallback = tmp_path / "root", tmp_path / "fallback"
+    shutil.copytree(ROOT / "wordfreq", root / "wordfreq",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    sentinel = b"existing sample\x00\xff\r\n"
+    if existing:
+        (root / "sample.txt").write_bytes(sentinel)
+    if case == "command-semicolon":
+        readme = readme.replace("--min-count 2 --top 5\n", "--min-count 2 --top 5; touch PWNED\n")
+    elif case == "command-substitution":
+        readme = readme.replace("--min-count 2 --top 5\n", "--min-count 2 --top 5 $(touch PWNED)\n")
+    elif case == "expected-spaces":
+        readme = readme.replace("3\tapple\n2\tbanana\n", "3 apple\n2 banana\n")
+    elif case == "expected-crlf":
+        readme = readme.replace("3\tapple\n2\tbanana\n", "3\tapple\r\n2\tbanana\r\n")
+    (root / "README.md").write_bytes(readme.encode("utf-8"))
+    isolated_readme_before = (root / "README.md").read_bytes()
+    execution_root = fallback if existing else root
+    calls = []
+    original_parts = _min_count_readme_parts
+
+    if case in ("mismatch", "input-data"):
+        def changed_comparison(document):
+            data, command, expected = original_parts(document)
+            if case == "mismatch":
+                return data, command, expected + b" "
+            # This is file data only, never shell or argv interpolation.
+            return data + b"$(touch PWNED); touch PWNED\n", command, expected
+        monkeypatch.setattr(sys.modules[__name__], "_min_count_readme_parts", changed_comparison)
+
+    def observed_runner(argv, **kwargs):
+        calls.append(True)
+        assert argv == ["python3", "-m", "wordfreq", "sample.txt", "--min-count", "2", "--top", "5"]
+        assert kwargs == {"shell": False, "cwd": execution_root, "capture_output": True, "timeout": 10}
+        sample = execution_root / "sample.txt"
+        assert sample.exists()
+        if case == "exception":
+            raise OSError("injected child execution failure")
+        if case == "timeout":
+            raise subprocess.TimeoutExpired(argv, 10)
+        result = subprocess.run(argv, **kwargs)
+        assert result.returncode == 0 and result.stderr == b""
+        if case != "input-data":
+            assert result.stdout == b"3\tapple\n2\tbanana\n"
+        else:
+            assert b"touch" in result.stdout  # data was tokenized, not executed
+        return result
+
+    if case == "success":
+        assert _run_min_count_readme_example(root, fallback, readme, observed_runner) == execution_root
+    else:
+        error = (OSError if case == "exception" else subprocess.TimeoutExpired
+                 if case == "timeout" else AssertionError)
+        with pytest.raises(error):
+            _run_min_count_readme_example(root, fallback, readme, observed_runner)
+    rejected_before_execution = case.startswith("command-") or case.startswith("expected-")
+    assert calls == ([] if rejected_before_execution else [True])
+    assert not os.path.lexists(execution_root / "sample.txt") if not existing else (
+        (root / "sample.txt").read_bytes() == sentinel
+        and not os.path.lexists(fallback / "sample.txt"))
+    if existing:
+        assert (root / "sample.txt").read_bytes() == sentinel
+    assert not (root / "PWNED").exists() and not (fallback / "PWNED").exists()
+    assert (root / "README.md").read_bytes() == isolated_readme_before
+    assert (ROOT / "README.md").read_bytes() == original_readme
+
+
+def test_min_count_readme_example(tmp_path):
+    readme = (ROOT / "README.md").read_bytes().decode("utf-8")
+    root = _run_min_count_readme_example(ROOT, tmp_path / "copy", readme)
+    assert not os.path.lexists(root / "sample.txt")
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("data,top,text_expected,json_expected", [
+    (b"Apple apple BANANA", None, b"2\tapple\n", b'[{"word": "apple", "count": 2}]\n'),
+    (b"apple apple apple banana banana cherry", 1, b"3\tapple\n",
+     b'[{"word": "apple", "count": 3}]\n'),
+    (b"apple apple apple banana banana cherry", 5, b"3\tapple\n2\tbanana\n",
+     b'[{"word": "apple", "count": 3}, {"word": "banana", "count": 2}]\n'),
+    (b"banana apple banana apple cherry", 5, b"2\tapple\n2\tbanana\n",
+     b'[{"word": "apple", "count": 2}, {"word": "banana", "count": 2}]\n'),
+    (b"apple banana", None, b"", b"[]\n"),
+    (b"", None, b"", b"[]\n"),
+])
+def test_min_count_output_matrix(tmp_path, output_format, data, top, text_expected, json_expected):
+    path = tmp_path / "input.txt"
+    path.write_bytes(data)
+    options = [] if top is None else ["--top", str(top)]
+    result = run_cli_bytes(path, "--min-count", "2", "--format", output_format, *options)
+    expected = text_expected if output_format == "text" else json_expected
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("case", ["apple-2-banana-1", "tied-top-two", "twelve-words-default-ten"])
+def test_min_count_default_compatibility(tmp_path, output_format, case):
+    path = tmp_path / "input.txt"
+    if case == "apple-2-banana-1":
+        data = b"apple apple banana"
+        words = [("apple", 2), ("banana", 1)]
+        options = []
+    elif case == "tied-top-two":
+        data = b"banana apple banana apple cherry"
+        words = [("apple", 2), ("banana", 2)]
+        options = ["--top", "2"]
+    else:
+        data = b"aa bb cc dd ee ff gg hh ii jj kk ll " * 2
+        words = [(word, 2) for word in "aa bb cc dd ee ff gg hh ii jj".split()]
+        options = []
+    path.write_bytes(data)
+    expected = ("".join(f"{count}\t{word}\n" for word, count in words).encode() if output_format == "text"
+                else (json.dumps([{"word": w, "count": n} for w, n in words]) + "\n").encode())
+    for threshold in ([], ["--min-count", "1"], *([["--min-count", "2"]] if case == "twelve-words-default-ten" else [])):
+        result = run_cli_bytes(path, "--format", output_format, *options, *threshold)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == data
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("min_options,threshold", [([], 1), (["--min-count", "1"], 1), (["--min-count", "2"], 2)])
+@pytest.mark.parametrize("top", [None, 1])
+def test_min_count_pipeline_wiring(tmp_path, monkeypatch, capsysbinary, output_format, min_options, threshold, top):
+    from collections import Counter
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    path.write_bytes(b"APPLE apple apple banana banana cherry pear")
+    exclusion.write_bytes(b"PEAR\n")
+    calls, saved = [], {}
+    original_count, original_filter, original_top = cli.count_words, cli.filter_counts, cli.top_words
+
+    def count(tokens, excluded):
+        assert calls == []
+        tokens = list(tokens)
+        assert tokens == ["apple", "apple", "apple", "banana", "banana", "cherry", "pear"]
+        assert excluded == frozenset({"pear"})
+        calls.append("count")
+        result = original_count(iter(tokens), excluded)
+        assert result == Counter({"apple": 3, "banana": 2, "cherry": 1})
+        saved["counts"], saved["snapshot"] = result, result.copy()
+        return result
+
+    def filter_counts(counts, min_count):
+        assert calls == ["count"]
+        assert counts is saved["counts"]
+        assert min_count == threshold
+        calls.append("filter")
+        result = original_filter(counts, min_count)
+        assert counts == saved["snapshot"]
+        assert result is not counts
+        saved["filtered"] = result
+        return result
+
+    def select(counts, n):
+        assert calls == ["count", "filter"]
+        assert counts is saved["filtered"]
+        assert n == (10 if top is None else top)
+        calls.append("top")
+        return original_top(counts, n)
+
+    monkeypatch.setattr(cli, "count_words", count)
+    monkeypatch.setattr(cli, "filter_counts", filter_counts)
+    monkeypatch.setattr(cli, "top_words", select)
+    args = [str(path), "--exclude", str(exclusion), "--format", output_format, *min_options]
+    if top is not None:
+        args += ["--top", str(top)]
+    result = run_cli_bytes(*args)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    words = [("apple", 3)] if top == 1 else [("apple", 3), ("banana", 2)] + ([ ("cherry", 1)] if threshold == 1 else [])
+    expected = ("".join(f"{n}\t{w}\n" for w, n in words).encode() if output_format == "text"
+                else (json.dumps([{"word": w, "count": n} for w, n in words]) + "\n").encode())
+    assert (caught.value.code, captured.out, captured.err) == (0, expected, b"")
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert calls == ["count", "filter", "top"]
+
+
+def _min_count_terminal_main(args, targets, monkeypatch, capsysbinary, *, version=False):
+    """Observe real main while forbidding target I/O and downstream stages."""
+    import builtins
+    from wordfreq import __main__ as cli, sources
+
+    calls = []
+
+    def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("terminal argv must not acquire files or run the pipeline")
+
+    def guard(original):
+        def observed(name, *args, **kwargs):
+            if not isinstance(name, int) and os.fspath(name) in targets:
+                return forbidden(name, *args, **kwargs)
+            return original(name, *args, **kwargs)
+        return observed
+
+    with monkeypatch.context() as patcher:
+        for source in (cli.FileSource, cli.ExclusionFileSource):
+            patcher.setattr(source, "read_text", forbidden)
+        patcher.setattr(sources.os, "stat", guard(sources.os.stat))
+        patcher.setattr(sources.os, "open", guard(sources.os.open))
+        patcher.setattr(sources, "open", guard(builtins.open), raising=False)
+        for name in ("iter_exclusion_words", "iter_tokens", "filter_short_words",
+                     "count_words", "filter_counts", "top_words", "format_text", "format_json"):
+            patcher.setattr(cli, name, forbidden)
+        if version:
+            patcher.setattr(cli, "build_parser", forbidden)
+        else:
+            patcher.setattr(cli, "resolve_version", forbidden)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert calls == []
+    return caught.value.code, captured.out, captured.err
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_min_count_argument_tracer(tmp_path, monkeypatch, capsysbinary, output_format):
+    path = tmp_path / "missing.txt"
+    args = [str(path), "--min-count", "0", "--format", output_format]
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {str(path)}, monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert observed[:2] == (2, b"")
+    assert b"usage:" in result.stderr
+    assert result.stderr.splitlines()[-1] == b"wordfreq: error: --min-count must be >= 1"
+    assert b"No such file" not in result.stderr
+    assert b"Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("options,reason,no_filename", [
+    (["--min-count", "0"], b"--min-count must be >= 1", False),
+    (["--min-count=-1"], b"--min-count must be >= 1", False),
+    (["--min-count", "-1"], b"--min-count must be >= 1", False),
+    (["--min-count", "abc"], b"--min-count: invalid int value: 'abc'", False),
+    (["--min-count", "1.5"], b"--min-count: invalid int value: '1.5'", False),
+    (["--min-count", ""], b"--min-count: invalid int value: ''", False),
+    (["--min-count"], b"--min-count: expected one argument", False),
+    (["--min-count", "-abc"], b"--min-count: expected one argument", False),
+    (["--min-count=-abc"], b"--min-count: invalid int value: '-abc'", False),
+    (["--min-count", "file.txt"], b"--min-count: invalid int value: 'file.txt'", True),
+])
+def test_min_count_invalid_arguments(tmp_path, monkeypatch, capsysbinary,
+                                     output_format, options, reason, no_filename):
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    path.write_bytes(b"apple apple banana")
+    exclusion.write_bytes(b"banana\n")
+    args = ([] if no_filename else [str(path)]) + [
+        "--format", output_format, "--exclude", str(exclusion), *options]
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {str(path), str(exclusion), "file.txt"},
+                                        monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert observed[:2] == (2, b"")
+    assert b"usage:" in result.stderr
+    diagnostic = b"wordfreq: error: " + (b"argument " if b":" in reason else b"") + reason
+    assert result.stderr.splitlines()[-1] == diagnostic
+    assert result.stderr.count(b"wordfreq: error:") == 1
+    for forbidden in (b"No such file", b"exclusion file:", b"Traceback", b"required: filename"):
+        assert forbidden not in result.stderr
+    assert path.read_bytes() == b"apple apple banana"
+    assert exclusion.read_bytes() == b"banana\n"
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("options,diagnostic", [
+    (["--min-count", "0"], b"--min-count must be >= 1"),
+    (["--top", "0", "--min-count", "0"], b"--top must be >= 1"),
+    (["--min-count", "0", "--top", "0"], b"--top must be >= 1"),
+    (["--top", "0", "--min-count", "abc"], b"argument --min-count: invalid int value: 'abc'"),
+    (["--min-count", "abc", "--top", "xyz"], b"argument --min-count: invalid int value: 'abc'"),
+    (["--top", "xyz", "--min-count", "abc"], b"argument --top: invalid int value: 'xyz'"),
+    (["--min-count", "0", "--exclude="], b"--min-count must be >= 1"),
+])
+def test_min_count_argument_precedence(tmp_path, monkeypatch, capsysbinary,
+                                       output_format, options, diagnostic):
+    path = tmp_path / "missing.txt"
+    args = [str(path), "--format", output_format, *options]
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {str(path), ""}, monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert observed[:2] == (2, b"")
+    errors = [line for line in result.stderr.splitlines() if line.startswith(b"wordfreq: error:")]
+    assert errors == [b"wordfreq: error: " + diagnostic]
+    assert result.stderr.splitlines()[-1] == errors[0]
+    assert b"usage:" in result.stderr
+    for forbidden in (b"No such file", b"exclusion file:", b"Traceback"):
+        assert forbidden not in result.stderr
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("number", [" 2", "2 ", "+2", "２", "٢", "1_0"])
+def test_min_count_numeric_forms(tmp_path, output_format, number):
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple banana")
+    result = run_cli_bytes(path, "--min-count", number, "--format", output_format)
+    expected = (b"" if output_format == "text" else b"[]\n") if number == "1_0" else (
+        b"2\tapple\n" if output_format == "text" else b'[{"word": "apple", "count": 2}]\n')
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("option", ["--m", "--mi", "--min", "--min-c"])
+def test_min_count_abbreviations(tmp_path, output_format, option):
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple banana")
+    expected = b"2\tapple\n" if output_format == "text" else b'[{"word": "apple", "count": 2}]\n'
+    for spelling in (option, "--min-count"):
+        result = run_cli_bytes(path, spelling, "2", "--to", "1", "--fo", output_format)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("first,last", [("2", "3"), ("0", "2"), ("abc", "2"), ("2", "0")])
+def test_min_count_repeated_arguments(tmp_path, monkeypatch, capsysbinary, output_format, first, last):
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple apple banana banana")
+    args = [str(path), "--format", output_format, "--min-count", first, "--min-count", last]
+    result = run_cli_bytes(*args)
+    if first == "abc" or last == "0":
+        observed = _min_count_terminal_main(args, {str(path)}, monkeypatch, capsysbinary)
+        assert observed == (result.returncode, result.stdout, result.stderr)
+        assert observed[:2] == (2, b"")
+        reason = (b"argument --min-count: invalid int value: 'abc'" if first == "abc" else
+                  b"--min-count must be >= 1")
+        assert result.stderr.splitlines()[-1] == b"wordfreq: error: " + reason
+        assert b"Traceback" not in result.stderr
+    else:
+        expected = b"3\tapple\n" + (b"2\tbanana\n" if last == "2" else b"")
+        if output_format == "json":
+            expected = (b'[{"word": "apple", "count": 3}, {"word": "banana", "count": 2}]\n'
+                        if last == "2" else b'[{"word": "apple", "count": 3}]\n')
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+    assert path.read_bytes() == b"apple apple apple banana banana"
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_min_count_huge_decimal(tmp_path, output_format):
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple banana")
+    env = os.environ.copy()
+    env["PYTHONINTMAXSTRDIGITS"] = "4300"
+    probe = subprocess.run([sys.executable, "-c", "import sys; print(sys.get_int_max_str_digits())"],
+                           cwd=ROOT, env=env, capture_output=True, timeout=10)
+    assert (probe.returncode, probe.stdout, probe.stderr) == (0, b"4300\n", b"")
+    for option in ("--min-count", "--top"):
+        result = run_cli_bytes(path, "--format", output_format, option, "9" * 5000, env=env)
+        assert (result.returncode, result.stdout) == (2, b"")
+        diagnostic = result.stderr.splitlines()[-1]
+        assert diagnostic.startswith(b"wordfreq: error: argument " + option.encode() + b": invalid int value:")
+        assert b"Traceback" not in result.stderr
+        assert result.stderr.count(b"wordfreq: error:") == 1
+
+
+def test_min_count_parser_contract(tmp_path, monkeypatch, capsysbinary):
+    import argparse
+    from wordfreq import __main__ as cli
+
+    parser = cli.build_parser()
+    action, = [action for action in parser._actions if "--min-count" in action.option_strings]
+    assert type(action) is argparse._StoreAction
+    assert action.type is int
+    assert action.default == 1
+    assert action.metavar == "N"
+    assert parser.allow_abbrev is True
+    assert parser.parse_args(["input.txt"]).min_count == 1
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"apple apple banana")
+    original = parser.parse_args
+    calls = []
+
+    def parse(args):
+        calls.append(list(args))
+        return original(args)
+
+    args = [str(path), "--min-count", "2"]
+    monkeypatch.setattr(parser, "parse_args", parse)
+    monkeypatch.setattr(cli, "build_parser", lambda: parser)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert calls == [args]
+    assert (caught.value.code, captured.out, captured.err) == (0, b"2\tapple\n", b"")
+
+
+@pytest.mark.parametrize("columns", ["40", "120"])
+@pytest.mark.parametrize("args,code", [
+    (["--help"], 0), (["-h"], 0), (["--min-count", "abc", "--help"], 2),
+    (["--help", "--min-count", "abc"], 0), (["--min-count", "0", "--help"], 0),
+])
+def test_min_count_help_contract(monkeypatch, capsysbinary, columns, args, code):
+    import re
+
+    description = ("minimum count (default: 1); exclude words with count < N, "
+                   "keep count >= N; N must be >= 1; applied before top selection")
+
+    def normalize(data):
+        decoded = data.decode("utf-8")
+        uncolored = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", decoded)
+        return " ".join(uncolored.split())
+
+    # Control deliberately splits a word with ANSI: whitespace-only handling fails.
+    colored = ("mini\x1b[31mmum\x1b[0m count (default: 1);\n  exclude words with count < N, "
+               "keep count >= N; N must be >= 1; applied before top selection").encode()
+    assert normalize(colored) == description
+    assert " ".join(colored.decode().split()) != description
+    monkeypatch.setenv("COLUMNS", columns)
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {"missing.txt", ""}, monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert result.returncode == code
+    if code == 0:
+        assert result.stderr == b""
+        text = normalize(result.stdout)
+        assert "--min-count N" in text
+        assert description in text
+        for old in ("filename", "--top", "--format", "--exclude FILE", "--exclude-short", "--version"):
+            assert old in text
+        assert b"must be >= 1\n" not in result.stderr
+    else:
+        assert result.stdout == b""
+        assert result.stderr.splitlines()[-1] == (
+            b"wordfreq: error: argument --min-count: invalid int value: 'abc'")
+        assert b"minimum count (default: 1)" not in result.stderr
+        assert b"Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("version_first", [True, False])
+@pytest.mark.parametrize("companion", [
+    ["--min-count", "abc"], ["--min-count", "0"], ["--min-count"],
+    ["--min-count", "abc", "--help"], ["missing.txt", "--min-count", "2"],
+    ["missing.txt", "--min-count", "abc", "--exclude", "missing-exclusion.txt", "--exclude-short"],
+])
+def test_min_count_version_compatibility(tmp_path, monkeypatch, capsysbinary, companion, version_first):
+    from wordfreq import __main__ as cli
+
+    args = ["--version", *companion] if version_first else [*companion, "--version"]
+    result = run_cli_bytes(*args)
+    observed = _min_count_terminal_main(args, {"missing.txt", "missing-exclusion.txt"},
+                                        monkeypatch, capsysbinary, version=True)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert observed == (0, b"wordfreq 0.1.0\n", b"")
+    path = tmp_path / "--version"
+    data = b"apple apple banana"
+    path.write_bytes(data)
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(ROOT)
+
+    def forbidden():
+        raise AssertionError("terminated/nonexact version must not resolve metadata")
+
+    with monkeypatch.context() as patcher:
+        patcher.chdir(tmp_path)
+        patcher.setattr(cli, "resolve_version", forbidden)
+        for suffix, expected_code in ((["--", "--version"], 0), (["--v"], 2), (["--version=xyz"], 2)):
+            argv = ["--min-count", "2", *suffix]
+            result = run_cli_bytes(*argv, cwd=tmp_path, env=env)
+            with pytest.raises(SystemExit) as caught:
+                cli.main(argv)
+            captured = capsysbinary.readouterr()
+            assert (caught.value.code, captured.out, captured.err) == (
+                result.returncode, result.stdout, result.stderr)
+            assert result.returncode == expected_code
+            if expected_code == 0:
+                assert (result.stdout, result.stderr) == (b"2\tapple\n", b"")
+            else:
+                assert result.stdout == b""
+                assert b"wordfreq: error:" in result.stderr
+                assert b"Traceback" not in result.stderr
+    assert path.read_bytes() == data
+
+
 @pytest.mark.parametrize("output_format", ["text", "json"])
 def test_short_input_failure_tracer(tmp_path, output_format):
     path = tmp_path / "invalid.txt"

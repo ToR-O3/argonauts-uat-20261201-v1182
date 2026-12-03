@@ -18,6 +18,11 @@ def count_words(
     return Counter(token for token in tokens if token not in excluded)
 
 
+def filter_counts(counts: Counter[str], min_count: int) -> Counter[str]:
+    """Copy counts at or above the validated positive threshold, unchanged."""
+    return Counter({word: count for word, count in counts.items() if count >= min_count})
+
+
 def top_words(counts: Counter[str], n: int) -> list[tuple[str, int]]:
     """Return up to n pairs by descending count, then ascending word."""
     return sorted(counts.items(), key=lambda wc: (-wc[1], wc[0]))[:n]

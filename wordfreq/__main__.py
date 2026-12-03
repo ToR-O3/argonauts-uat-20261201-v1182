@@ -4,7 +4,7 @@ import errno
 import os
 import sys
 
-from .aggregator import count_words, filter_short_words, top_words
+from .aggregator import count_words, filter_counts, filter_short_words, top_words
 from .formatters import format_json, format_text
 from .sources import ExclusionFileSource, FileSource, InputError
 from .tokenizer import iter_exclusion_words, iter_tokens
@@ -78,6 +78,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("filename")
     parser.add_argument("--top", type=int, default=10)
+    parser.add_argument(
+        "--min-count", type=int, default=1, metavar="N",
+        help=("minimum count (default: 1); exclude words with count < N, "
+              "keep count >= N; N must be >= 1; applied before top selection"),
+    )
     parser.add_argument("--format", choices=["text", "json"], default="text")
     parser.add_argument(
         "--exclude", metavar="FILE", default=None,
@@ -116,6 +121,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.top < 1:
         parser.error("--top must be >= 1")
+    if args.min_count < 1:
+        parser.error("--min-count must be >= 1")
     if args.exclude == "":
         parser.error("--exclude requires a non-empty FILE")
     excluded = frozenset()
@@ -133,7 +140,8 @@ def main(argv: list[str] | None = None) -> None:
     tokens = iter_tokens(text)
     if args.exclude_short:
         tokens = filter_short_words(tokens)
-    pairs = top_words(count_words(tokens, excluded), args.top)
+    counts = count_words(tokens, excluded)
+    pairs = top_words(filter_counts(counts, args.min_count), args.top)
     output = format_json(pairs) if args.format == "json" else format_text(pairs)
     sys.stdout.write(output)
     sys.exit(0)
