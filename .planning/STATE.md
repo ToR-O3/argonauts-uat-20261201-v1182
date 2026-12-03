@@ -2,10 +2,10 @@
 gsd_state_version: "1.0"
 current_phase: 09
 current_phase_name: r-a42f35be wordfreq 割合表示
-status: Phase09 implementation 3/3 plans, 6/6 tasks; validate-phase Step4 awaits human gap disposition; prior acceptance flags preserved
-stopped_at: Phase09 validate-phase Step4 Present Gap Plan; await Fix all gaps / Skip — mark manual-only / Cancel; no phase verification or advancement
-last_updated: "2026-12-03T21:40:18.134Z"
-state_head: 5f6f3dc1384546b3b5c53ba2f032091d0daaf914
+status: Phase09 verification human_needed; implementation 3/3 plans and 6/6 tasks; 10/10 behavior truths; seven manual-only checks pending in 09-UAT.md; no advancement
+stopped_at: Phase09 verification human_needed; seven pending manual-only checks in 09-UAT; no advancement
+last_updated: "2026-12-03T22:08:28.477Z"
+state_head: 88106a09879aa8d061ac0985faf83e6949991403
 progress:
   total_phases: 5
   completed_phases: 0
@@ -23,8 +23,8 @@ See: .planning/PROJECT.md
 ## Current Position
 
 Phase: 09 (r-a42f35be wordfreq 割合表示) — EXECUTING
-Plan: 1 of 3
-Status: Phase09 implementation 3/3 plans, 6/6 tasks; validate-phase Step4 awaits human gap disposition; prior acceptance flags preserved
+Plan: 3 of 3
+Status: Phase09 verification human_needed; implementation 3/3 plans and 6/6 tasks; 10/10 behavior truths; seven manual-only checks pending in 09-UAT.md; no advancement
 
 Phase09の計画完了: PRD由来CONTEXT、独立RESEARCH/PATTERNS、VALIDATION、SOURCE-AUDITと3 PLANを作成。checker初回warning1（短周期30秒と長時間回帰の区分）を改訂し、独立再確認で指摘0。失敗方向probe11/11 ok、パスprobe11/11 not_applicable（Python形式未対応、解決済みとは扱わない）。公式post-planning解析は要求5/5、決定はextracted 0 of Nの形式制約。D-01〜07は独立checkerで全件照合。context_coverage_gate=falseを変更せず、未分類edge5・descriptor-less禁止2を未解決/未検証で保持。VALIDATION draft/nyquist=false/wave0=false。Phase07 human_neededとSTATE/現物差分、旧人間未受容flagは解除しない。実行には正式な受容・整合記録または未受容を残した明示着手許可が必要。今回の研究baseline66成功は新機能の合格ではない。
 
@@ -47,6 +47,11 @@ Progress: [░░░░░░░░░░] 0%
 
 ## Accumulated Context
 
+### Phase09 current verification outcome
+
+最新Q2方針AのSkip — mark manual-onlyを公式validate-phaseへ反映。E-09-01〜05/P-09-01/02は全て未受容のmanual-only、Nyquist partial/nyquist=false。今回percent358 passed/31.01秒、隔離先行9file1425 passed/84.49秒（exit0/skip0/xfail0、元root差分不変）。ASVS L1は7closed/0open、独立standard reviewは4file/指摘0、UIはCLI-only N/A。独立verifierが動作truth10/10を確認した。初回gaps_foundの原因は計画時probeのwave0=false固定であり、88106a0でvalidated+3complete SUMMARY時のwave0=trueへ限定対応、元draftのfalseと不整合2対照を維持。真正失敗を先に確認し、4fixture正負のGREENと実probe exit0を独立再確認。最終公式verification.status=human_needed、7項目を09-UAT.mdへ原expectedのまま全pending保存した。人の確認はマージ時に案内し、本パートを停止する。phase.complete/verify-work/次phase計画/マイルストーン完了/push/PR/mergeは実施しない。要求・仕様・設計・承認済PLANとPhase07保存human_needed/現在stale記録差分、旧UAT/A1/OQ-4を変更していない。以下に残る「Step4待ち」「未検証」等は過去の履歴。
+
+
 ## Performance Metrics
 
 | Plan | Duration | Tasks | Files |
@@ -68,9 +73,9 @@ Progress: [░░░░░░░░░░] 0%
 
 ## Session
 
-**Last session:** 2026-12-03T21:40:18.011Z
-**Stopped at:** Phase09 validate-phase Step4 Present Gap Plan; await Fix all gaps / Skip — mark manual-only / Cancel; no phase verification or advancement
-**Resume file:** .planning/phases/09-r-a42f35be-wordfreq-text-json/09-VALIDATION-GATE.md
+**Last session:** 2026-12-03T22:08:28.348Z
+**Stopped at:** Phase09 verification human_needed; seven pending manual-only checks in 09-UAT; no advancement
+**Resume file:** .planning/phases/09-r-a42f35be-wordfreq-text-json/09-UAT.md
 
 Historical Phase07 session stopped-at: Phase07 planning verified only; execution gated by Phase06 human_needed; no implementation or advancement
 Historical Phase07 resume-file: .planning/phases/07-r-feca686a-wordfreq-min-count-n-n-n-1-n-1-top/07-01-PLAN.md

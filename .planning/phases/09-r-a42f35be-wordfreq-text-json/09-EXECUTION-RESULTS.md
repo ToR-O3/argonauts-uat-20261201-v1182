@@ -36,4 +36,12 @@
 - shell関数は別terminal callへ残らず最初のaudit/init/scope3照会はcommand not found。以後毎callで同じ実GSD_TOOLSの関数を定義し直して成功した。架空成功扱いせず、再実行でaudit/queries完了。percent実行には影響なし。
 - plugin role-builder/hermes-agent/verification skillの追加loadはパートguardで拒否。公式GSD workflow/roleを読んで実行、guard無効化なし。
 - reviewとUI独立leafの実施順はcode→UIとなった。いずれも完了/実報告書を読取照合し、両方の後にregressionを行った。ソース変更なし。
-- 次は独立gsd-verifier。human_neededになったらUATをpending保存して停止する。phase.complete、verify-work、次phase計画、milestone完了、push/PR/mergeを実行しない。Phase07のhuman_needed/現在stale差分・旧UAT/A1/OQ-4の未受容を維持する。
+
+## Final verification / stop
+
+独立初回verifierは動作truth10/10ながら宣言probeのwave0=false固定でgaps_foundを記録した。正しいWave0完了を戻すのではなく、read-only audit scriptだけを88106a0で修正した。事前lifecycle testの真正REDを確認後、draft/validatedの段階整合を判定し、validatedなら3 SUMMARYの実在/status completeとwave0trueを要求する。nyquist=falseと未分類/未検証flagsは維持し、機能試験をprobeが実行したと称しない。GREENは4fixtureの正負と実probe exit0。証拠scriptをtrackedへ移すpatchは工程guardで拒否、回避せずignored証拠として保持した。
+
+再検証は新しい独立verifierで実施（managed workerのcontinue不可を確認、fresh spawn）。実probe exit0、4fixture契約exit0、named24 passed/1.97秒。前回named24/99/142/8成功と親隔離1425成功ログを区別して照合し、最終reportはhuman_needed / 10/10 / behavior_unverified0、gap解消1/残存0。公式verification.statusの親読戻しもhuman_needed、exit0。全7human_verificationのtest/expectedを09-UAT.mdへ原文のまま保存、全result pending。自動検証は成功、人の受容は未完了。人の確認はマージ時に案内し、このパートで停止する。phase.complete/verify-work/次phase計画/マイルストーン完了/公開は行わない。
+
+remote枝のgit ls-remote結果は空、同headの全状態PR照会は[]で未公開を確認した。最後に指定line checkと作業枝の限定commitを行う。既存dirty config/cache/.argonauts-line/_bmad-outputはstageしない。
+
