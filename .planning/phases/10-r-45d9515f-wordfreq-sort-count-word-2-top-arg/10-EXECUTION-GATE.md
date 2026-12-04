@@ -14,6 +14,8 @@
 
 承認済み要求・仕様・設計・PLAN・旧UAT/OQは変更しない。保存済み回答の適用は受容の代行ではない。最終remote照会は依頼枝出力なし/exit0、PR一覧[]/exit0。
 
+最終line check初回はverifier一時領域のsymlinkが範囲検査に抵触してexit1。`.planning/tmp/phase10-verifier-s1`〜`s4`内だけを走査し、is_symlink確認後の56本を非再帰unlinkした（通常ファイルは残す）。再実行はexit0、C6/skill_reads/gsd_execution/gsd_commitsのerrors=[]。gsd_unpublishedは工程完了後チェックのためpending表示だが、上記git/ghの読取り照会で不存在を別途確認した。
+
 ## 実装結果
 
 3 PLAN / 6 tasksを作業枝 `argonauts/line/r-45d9515f` のみへcommit済み。
