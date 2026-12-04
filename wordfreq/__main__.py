@@ -92,7 +92,11 @@ def build_parser() -> argparse.ArgumentParser:
               "keep count >= N; N must be >= 1; applied before top selection"),
     )
     parser.add_argument("--format", choices=["text", "json"], default="text")
-    parser.add_argument("--sort", choices=["count", "word"], default="count")
+    parser.add_argument(
+        "--sort", choices=["count", "word"], default="count",
+        help=("result order (default: count); count: descending count then ascending word; "
+              "word: lexicographic order; applied after top selection"),
+    )
     parser.add_argument(
         "--exclude", metavar="FILE", default=None,
         help=("exclude matching words using a UTF-8 file, one entry per line; "
