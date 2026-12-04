@@ -1,5 +1,19 @@
 # Phase 10 — Execution / Nyquist Step 4 Gate
 
+## 再開後の最終結果（2026-12-04）
+
+以下のStep4回答待ちは履歴。最新I1回答 `Skip — mark manual-only` を原文一致で再利用し、Step6へ進めた。VALIDATIONはvalidated/partial、nyquist=false、wave0=true。edge5件・禁止2件・help/README文意は受容せず8項目をmanual-onlyで保持。
+
+今回sort/order群230 passed/13.09s。ASVS L1の10脅威は実コード・試験へ照合して全closed、accepted riskの推定なし。独立UI監査はCLI-only N/A（80 named checks成功）、独立standard code reviewは5files/critical0/warning0/info0。公式scope resolverのdegraded/no-task-commit-rowsを記録し、5変更ファイルの実diffとSUMMARY key-filesを突合した。clean/指摘0につきdisposition ledgerは公式条件で非生成、TDD capabilityはfalse。
+
+先行Phase04/05/06/07/09のVERIFICATIONから9 test fileを抽出し、最新copy `.planning/tmp/phase10-regression-pldcp7ea/` を比較した後にone-shot pytestを600秒timeoutで実行。1900 passed/126.24s、exit0、skip/xfailなし、元manifest不変。証拠は10-REGRESSION-EVIDENCE.json。既存承認を拡大するinstall/downloadなし。所有snapshotは再帰削除の既存制約を尊重し保持。
+
+独立gsd-verifierはnamed227件成功、全truth11/11、behavior_unverified0。公式verification.statusはhuman_neededを返した。8項目を10-UAT.mdへ原expected・全pendingで保存。人の確かめはマージ時に案内し、このパートを終了する。phase.complete/verify-work/次phase計画/マイルストーン完了/push/PR/mergeはしない。
+
+補助で呼んだPhase09旧probeは現作業場所に旧specがないため失敗した。Phase10の必須gateではないことを独立verifierが確認しWARNINGとして記録。成功へ読み替えず、旧spec/旧probeの修正は行わない。
+
+承認済み要求・仕様・設計・PLAN・旧UAT/OQは変更しない。保存済み回答の適用は受容の代行ではない。最終remote照会は依頼枝出力なし/exit0、PR一覧[]/exit0。
+
 ## 実装結果
 
 3 PLAN / 6 tasksを作業枝 `argonauts/line/r-45d9515f` のみへcommit済み。

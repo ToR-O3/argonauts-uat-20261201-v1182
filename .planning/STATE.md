@@ -2,10 +2,10 @@
 gsd_state_version: "1.0"
 current_phase: 10
 current_phase_name: r-45d9515f wordfreq 結果の並び順選択
-status: awaiting_answer
-stopped_at: Phase 10 implementation complete; validate-phase Step 4 awaits human selection; verification not run
-last_updated: "2026-12-04T00:44:52.910Z"
-state_head: cafe854256ab3741499319088d28ff63568f825e
+status: human_needed
+stopped_at: Phase 10 verified human_needed; eight pending human checks saved to 10-UAT; no advancement
+last_updated: "2026-12-04T01:07:23Z"
+state_head: 1ce76fc
 progress:
   total_phases: 6
   completed_phases: 1
@@ -23,10 +23,10 @@ See: .planning/PROJECT.md
 ## Current Position
 
 Phase: 10 (r-45d9515f wordfreq 結果の並び順選択) — EXECUTING
-Plan: 1 of 3
-Status: awaiting_answer
+Plan: 3 of 3
+Status: human_needed
 
-Phase10の実装結果: 3 PLAN・6 tasksを作業枝のみへcommit済み。真正tracer RED→GREEN、最新隔離full1900 passed/150.72s（skip/xfailなし）、独立named監査220 passed/9.55s。REQ-17〜21の動作はCOVEREDだがE-10-01〜05の分類、P-10-01/02の検証、help/README文意は未受容。公式validate-phase Step4の選択待ち（Fix all gaps / Skip — mark manual-only / Cancel）。自選せず停止し、VALIDATION draft/nyquist=falseを維持。独立phase verifierは未実施、VERIFICATION missing。secure-phase/コードレビュー/次phase/phase.complete/公開へ進まない。詳細は10-EXECUTION-GATE.md。旧UAT/OQと承認済文書を変更しない。
+Phase10の最新結果: 3 PLAN・6 tasks実装済み。保存済みI1回答 Skip — mark manual-only を公式validate-phase Step4へ適用し、VALIDATION validated/partial、nyquist=false、wave0=true。今回sort/order再試験230 passed/13.09s、先行9fileを最新隔離copyで1900 passed/126.24s（exit0、skip/xfailなし、元manifest不変）。ASVS L1は10 closed/0 open、独立standard code reviewは5file/指摘0、UIはCLI-only N/A。独立verifierはnamed227件成功、truth11/11、公式verification.status=human_needed。8項目を10-UAT.mdへ原expected・全pendingで保存した。E-10-01〜05の分類・P-10-01/02・help/README文意は未受容。補助のPhase09旧probeは現作業場所の旧spec不存在で失敗しWARNINGとして記録、Phase10の必須gateとは扱わない。人の確かめはマージ時に案内し本パートを停止する。phase.complete・verify-work・次phase計画・マイルストーン完了・push/PR/mergeは行わない。承認済文書・旧UAT/OQと既存WIPは変更しない。以下の「回答待ち/未検証」等は過去の履歴。
 
 以下は実装前の計画履歴:
 Phase10の計画完了: PRD由来CONTEXTへ回答C-01〜03を限定反映し、独立RESEARCH/PATTERNS、VALIDATION、SOURCE-AUDITと3 PLAN（6 tasks／3 waves）を作成。独立gsd-plan-checkerは初回VERIFICATION PASSED、指摘なし。全REQ-17〜21を計画frontmatter/taskに照合。失敗方向probe15/15 ok、パスprobe15/15 not_applicable（対応形式外、解決成功とは扱わない）。公式post-planning解析は要求5/5、決定はextracted 0 of Nの形式警告。context_coverage_gate=falseを変更せずD-01〜12を独立checkerで全件照合。未分類edge5・descriptorless禁止2は未解決/未検証、VALIDATION draft/nyquist=false/wave0=false。研究baselineの既存試験は新sortの合格ではない。実装・新試験・README更新・機能受容・公開へ進まず本工程を終了する。研究時の一時symlink225件だけを非再帰で削除し、通常一時データは再帰削除の承認制約により.planning/tmp内へ残した。旧Phase09以下の受容・OQ・UATは一切変更しない。
@@ -80,9 +80,9 @@ Progress: [██░░░░░░░░] 17%
 
 ## Session
 
-**Last session:** 2026-12-04T00:44:52.764Z
-**Stopped at:** Phase 10 implementation complete; validate-phase Step 4 awaits human selection; verification not run
-**Resume file:** .planning/phases/10-r-45d9515f-wordfreq-sort-count-word-2-top-arg/10-EXECUTION-GATE.md
+**Last session:** 2026-12-04T01:07:23Z
+**Stopped at:** Phase 10 verified human_needed; eight pending human checks saved to 10-UAT; no advancement
+**Resume file:** .planning/phases/10-r-45d9515f-wordfreq-sort-count-word-2-top-arg/10-UAT.md
 
 Historical Phase09 stopped-at: Phase 09 complete — all phases complete
 Historical Phase09 resume-file: .planning/phases/09-r-a42f35be-wordfreq-text-json/09-UAT.md
