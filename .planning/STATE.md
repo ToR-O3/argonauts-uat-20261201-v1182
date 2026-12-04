@@ -2,15 +2,15 @@
 gsd_state_version: "1.0"
 current_phase: 10
 current_phase_name: r-45d9515f wordfreq 結果の並び順選択
-status: ready_to_execute
-stopped_at: Phase 10 planning verified only — implementation not started
-last_updated: "2026-12-03T23:40:06.101Z"
-state_head: 8979837bb89ea6d1073a479e5f9e09b88a61f9ff
+status: awaiting_answer
+stopped_at: Phase 10 implementation complete; validate-phase Step 4 awaits human selection; verification not run
+last_updated: "2026-12-04T00:44:52.910Z"
+state_head: cafe854256ab3741499319088d28ff63568f825e
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 23
-  completed_plans: 20
+  completed_plans: 23
   percent: 17
 ---
 
@@ -22,10 +22,13 @@ See: .planning/PROJECT.md
 
 ## Current Position
 
-Phase: 10 (r-45d9515f wordfreq 結果の並び順選択) — READY TO EXECUTE
-Plan: Not started
-Status: Ready to execute — planning only; no automatic advancement
+Phase: 10 (r-45d9515f wordfreq 結果の並び順選択) — EXECUTING
+Plan: 1 of 3
+Status: awaiting_answer
 
+Phase10の実装結果: 3 PLAN・6 tasksを作業枝のみへcommit済み。真正tracer RED→GREEN、最新隔離full1900 passed/150.72s（skip/xfailなし）、独立named監査220 passed/9.55s。REQ-17〜21の動作はCOVEREDだがE-10-01〜05の分類、P-10-01/02の検証、help/README文意は未受容。公式validate-phase Step4の選択待ち（Fix all gaps / Skip — mark manual-only / Cancel）。自選せず停止し、VALIDATION draft/nyquist=falseを維持。独立phase verifierは未実施、VERIFICATION missing。secure-phase/コードレビュー/次phase/phase.complete/公開へ進まない。詳細は10-EXECUTION-GATE.md。旧UAT/OQと承認済文書を変更しない。
+
+以下は実装前の計画履歴:
 Phase10の計画完了: PRD由来CONTEXTへ回答C-01〜03を限定反映し、独立RESEARCH/PATTERNS、VALIDATION、SOURCE-AUDITと3 PLAN（6 tasks／3 waves）を作成。独立gsd-plan-checkerは初回VERIFICATION PASSED、指摘なし。全REQ-17〜21を計画frontmatter/taskに照合。失敗方向probe15/15 ok、パスprobe15/15 not_applicable（対応形式外、解決成功とは扱わない）。公式post-planning解析は要求5/5、決定はextracted 0 of Nの形式警告。context_coverage_gate=falseを変更せずD-01〜12を独立checkerで全件照合。未分類edge5・descriptorless禁止2は未解決/未検証、VALIDATION draft/nyquist=false/wave0=false。研究baselineの既存試験は新sortの合格ではない。実装・新試験・README更新・機能受容・公開へ進まず本工程を終了する。研究時の一時symlink225件だけを非再帰で削除し、通常一時データは再帰削除の承認制約により.planning/tmp内へ残した。旧Phase09以下の受容・OQ・UATは一切変更しない。
 
 以下はPhase09以前の履歴（当時の記録を保持）:
@@ -77,9 +80,9 @@ Progress: [██░░░░░░░░] 17%
 
 ## Session
 
-**Last session:** 2026-12-03T22:08:28.348Z
-**Stopped at:** Phase 10 planning verified only — implementation not started
-**Resume file:** .planning/phases/10-r-45d9515f-wordfreq-sort-count-word-2-top-arg/10-01-PLAN.md
+**Last session:** 2026-12-04T00:44:52.764Z
+**Stopped at:** Phase 10 implementation complete; validate-phase Step 4 awaits human selection; verification not run
+**Resume file:** .planning/phases/10-r-45d9515f-wordfreq-sort-count-word-2-top-arg/10-EXECUTION-GATE.md
 
 Historical Phase09 stopped-at: Phase 09 complete — all phases complete
 Historical Phase09 resume-file: .planning/phases/09-r-a42f35be-wordfreq-text-json/09-UAT.md
