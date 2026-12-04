@@ -1,0 +1,15 @@
+wordfreq-0.1.0.dist-info/INSTALLER,sha256=5hhM4Q4mYTT9z6QB6PGpUAW81PGNFrYrdXMj4oM_6ak,2
+wordfreq-0.1.0.dist-info/METADATA,sha256=ZddqdPi3Fi5VV04epYXZ6sQEIyb4VShw9Nh-ItWQ9Rg,110
+wordfreq-0.1.0.dist-info/RECORD,,
+wordfreq-0.1.0.dist-info/REQUESTED,sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,0
+wordfreq-0.1.0.dist-info/WHEEL,sha256=mOdXR9C3wMVov7cSY8PY-XCzo3SmmWCHvGQr5csJoao,91
+wordfreq-0.1.0.dist-info/direct_url.json,sha256=yue3jUmEYOyvUsUzho82aCE99ujZNomRYaI_6J6CrHQ,244
+wordfreq-0.1.0.dist-info/top_level.txt,sha256=_7Jz7wxdyYEjKeOAqXeu35FhN1nZOCBYxbmtCokuIcQ,9
+wordfreq-0.1.0.dist-info/uv_cache.json,sha256=sffRxXI95uyP-NF53HuJCk0WaHTRZ0AvAeBzAs1IYVY,127
+wordfreq/__init__.py,sha256=gAQpXIYjzAkTAl77MYBzU6cmmEcKlJfPje6V7W59cjk,44
+wordfreq/__main__.py,sha256=szJj8lNeGrfJbAK0kP5KFh7D7FAgxZ63cq8oE_g6okw,6292
+wordfreq/aggregator.py,sha256=aZ1OJhSXxIiJUXKwSUDdrak0Pcd0sTCZQT96-sd1h84,1103
+wordfreq/formatters.py,sha256=FCVaAR749AWc61Ai-uztum2-ufRJ3Q95G1x5tz1WNMI,1196
+wordfreq/sources.py,sha256=J435CfS37BGQpvnkG68hfegoIkVkobzSJcy0GWQ4Jx8,1763
+wordfreq/tokenizer.py,sha256=pHzAJqqfljEr1tcLCK5VOvfH38040XY7o3IFJg_q764,900
+wordfreq/versioning.py,sha256=mgPe-9M7zf89stKOWurBavNIr6ABHDXGvNhVll2uDB0,5217

@@ -1,0 +1,5 @@
+Metadata-Version: 2.4
+Name: wordfreq
+Version: 
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"
