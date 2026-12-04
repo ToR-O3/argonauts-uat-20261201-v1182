@@ -28,6 +28,28 @@ def test_sort_tracer_outputs(tmp_path, output_format, expected):
     assert path.read_bytes() == data
 
 
+@pytest.mark.parametrize("columns", ["40", "120"])
+def test_sort_help_tracer(tmp_path, monkeypatch, capsysbinary, columns):
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.setenv("COLUMNS", columns)
+    args = ["--help"]
+    result = run_cli_bytes(*args, env=_sort_env())
+    observed = _min_count_terminal_main(
+        args, {str(tmp_path / "input.txt"), str(tmp_path / "exclude.txt"), ""},
+        monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert result.returncode == 0
+    assert result.stderr == b""
+    assert b"\x1b" not in result.stdout
+    text = " ".join(result.stdout.decode("utf-8").split())
+    for phrase in ("--sort {count,word}", "default: count",
+                   "count: descending count then ascending word",
+                   "word: lexicographic order", "after top selection"):
+        assert phrase in text
+
+
 def _sort_env():
     env = os.environ.copy()
     env.update(NO_COLOR="1", PYTHONIOENCODING="utf-8")
@@ -1713,7 +1735,7 @@ def _min_count_terminal_main(args, targets, monkeypatch, capsysbinary, *, versio
         patcher.setattr(sources.os, "open", guard(sources.os.open))
         patcher.setattr(sources, "open", guard(builtins.open), raising=False)
         for name in ("iter_exclusion_words", "iter_tokens", "filter_short_words",
-                     "count_words", "filter_counts", "top_words", "format_text", "format_json"):
+                     "count_words", "filter_counts", "top_words", "order_words", "format_text", "format_json"):
             patcher.setattr(cli, name, forbidden)
         if version:
             patcher.setattr(cli, "build_parser", forbidden)
