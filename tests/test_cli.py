@@ -174,6 +174,214 @@ def test_sort_readme_tracer(tmp_path, mode):
     _sort_readme_run(commands[0 if mode == 'count' else 1], mode, tmp_path)
 
 
+def _sort_assert_readme_preserved(readme):
+    assert readme.count(SORT_README_START) == 1
+    assert readme.count(SORT_README_END) == 1
+    before, rest = readme.split(SORT_README_START)
+    inserted, after = rest.split(SORT_README_END)
+    assert before + after == SORT_README_BEFORE
+    assert before == SORT_README_BEFORE.split(b'## Usage\n')[0]
+    assert after.startswith(b'## Usage\n')
+    assert inserted
+    for heading in ('## 使い方\n'.encode(), b'## Usage\n'):
+        assert readme.splitlines().count(heading.rstrip(b'\n')) == 1
+    first_fence = lambda value: value.split(b'```sh\n', 1)[1].split(b'```', 1)[0]
+    assert first_fence(readme) == first_fence(SORT_README_BEFORE)
+    assert readme.split(b'## Usage\n', 1)[1] == SORT_README_BEFORE.split(b'## Usage\n', 1)[1]
+
+
+@pytest.mark.parametrize('mutation', [
+    'actual', 'synthetic-good', 'old-character', 'old-blank-line', 'english-byte',
+    'duplicate-japanese', 'duplicate-english', 'duplicate-insertion', 'missing-end',
+])
+def test_sort_readme_preservation(mutation):
+    actual = (ROOT / 'README.md').read_bytes()
+    _sort_assert_readme_preserved(actual)
+    # Positive synthetic insertion is not the updated document as its own oracle.
+    good = SORT_README_BEFORE.replace(
+        b'## Usage\n', SORT_README_START + b'### synthetic addition\n' + SORT_README_END + b'## Usage\n')
+    candidates = {
+        'actual': actual,
+        'synthetic-good': good,
+        'old-character': good.replace(b'Argonauts', b'rgonauts', 1),
+        'old-blank-line': good.replace(b'public\n\n', b'public\n', 1),
+        'english-byte': good.replace(b'Use `--min-count', b'use `--min-count', 1),
+        'duplicate-japanese': good.replace(SORT_README_START, SORT_README_START + '## 使い方\n'.encode()),
+        'duplicate-english': good.replace(SORT_README_START, SORT_README_START + b'## Usage\n'),
+        'duplicate-insertion': good.replace(SORT_README_START, SORT_README_START * 2),
+        'missing-end': good.replace(SORT_README_END, b''),
+    }
+    if mutation in ('actual', 'synthetic-good'):
+        _sort_assert_readme_preserved(candidates[mutation])
+    else:
+        with pytest.raises(AssertionError):
+            _sort_assert_readme_preserved(candidates[mutation])
+
+
+@pytest.mark.parametrize('mode', ['count', 'word'])
+@pytest.mark.parametrize('case', [
+    'success', 'nonzero', 'wrong-stdout', 'exception',
+    'existing-file', 'symlink', 'dangling-symlink',
+    'bad-executable', 'bad-module', 'bad-path', 'bad-option', 'bad-mode', 'extra-shell',
+])
+def test_sort_readme_runner_safety(tmp_path, mode, case):
+    argv = ['python', '-m', 'wordfreq', '<file>', '--sort', mode]
+    original_argv = argv.copy()
+    sample = tmp_path / 'sort-input.txt'
+    unrelated = tmp_path / 'keep.txt'
+    unrelated.write_bytes(b'owned by somebody else')
+    target = tmp_path / 'target.txt'
+    if case == 'existing-file':
+        sample.write_bytes(b'preexisting')
+    elif case in ('symlink', 'dangling-symlink'):
+        if case == 'symlink':
+            target.write_bytes(b'untouched target')
+        sample.symlink_to(target.name)
+    bad = {
+        'bad-executable': (0, 'sh'), 'bad-module': (2, 'other'),
+        'bad-path': (3, 'unapproved.txt'), 'bad-option': (4, '--version'),
+        'bad-mode': (5, 'invalid'),
+    }
+    if case in bad:
+        position, value = bad[case]
+        argv[position] = value
+    if case == 'extra-shell':
+        argv += [';', 'touch', str(unrelated)]
+    calls = []
+
+    def runner(args, **kwargs):
+        calls.append((args, kwargs))
+        assert args == ['python', '-m', 'wordfreq', str(sample), '--sort', mode]
+        assert kwargs['shell'] is False
+        assert kwargs['cwd'] == ROOT
+        assert kwargs['capture_output'] is True and kwargs['timeout'] == 10
+        assert kwargs['env']['NO_COLOR'] == '1'
+        assert kwargs['env']['PYTHONIOENCODING'] == 'utf-8'
+        assert 'FORCE_COLOR' not in kwargs['env']
+        assert sample.read_bytes() == b'z z a'
+        if case == 'exception':
+            raise subprocess.TimeoutExpired(args, 10)
+        expected = b'2\tz\n1\ta\n' if mode == 'count' else b'1\ta\n2\tz\n'
+        return subprocess.CompletedProcess(args, 1 if case == 'nonzero' else 0,
+                                           b'wrong' if case == 'wrong-stdout' else expected, b'')
+
+    if case == 'success':
+        _sort_readme_run(argv, mode, tmp_path, runner)
+    else:
+        error = subprocess.TimeoutExpired if case == 'exception' else AssertionError
+        with pytest.raises(error):
+            _sort_readme_run(argv, mode, tmp_path, runner)
+    expected_calls = 1 if case in ('success', 'nonzero', 'wrong-stdout', 'exception') else 0
+    assert len(calls) == expected_calls
+    assert unrelated.read_bytes() == b'owned by somebody else'
+    if case == 'existing-file':
+        assert sample.read_bytes() == b'preexisting'
+    elif case in ('symlink', 'dangling-symlink'):
+        assert sample.is_symlink() and os.readlink(sample) == target.name
+        if case == 'symlink':
+            assert target.read_bytes() == b'untouched target'
+        else:
+            assert not target.exists()
+    else:
+        assert not os.path.lexists(sample)
+    if not case.startswith('bad-') and case != 'extra-shell':
+        assert argv == original_argv
+
+
+@pytest.mark.parametrize('reverse', [False, True], ids=['forward', 'reverse'])
+def test_sort_consecutive_main(tmp_path, monkeypatch, capsysbinary, reverse):
+    from typing import Any
+    from wordfreq import __main__ as cli
+
+    monkeypatch.setenv('NO_COLOR', '1')
+    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8')
+    monkeypatch.delenv('FORCE_COLOR', raising=False)
+    path, exclusion = tmp_path / 'input.txt', tmp_path / 'exclude.txt'
+    exclusion.write_bytes(b'Z\n')
+    # Fixed bytes, not product formatter/order-derived expectations.
+    cases = [
+        (b'z z a', [], b'2\tz\n1\ta\n', {'z': 2, 'a': 1}, [('z', 2), ('a', 1)], None),
+        (b'z z z a a q', ['--sort', 'word', '--percent', '--min-count', '2', '--top', '2'],
+         b'2\t33.33%\ta\n3\t50.00%\tz\n', {'z': 3, 'a': 2, 'q': 1}, [('z', 3), ('a', 2)], 6),
+        (b'z z a', ['--sort', 'count', '--format', 'json', '--exclude', str(exclusion)],
+         b'[{"word": "a", "count": 1}]\n', {'a': 1}, [('a', 1)], None),
+        (b'bb bb z a a', ['--sort', 'word', '--format', 'json', '--percent', '--exclude-short'],
+         b'[{"word": "bb", "count": 2, "percentage": 100.0}]\n', {'bb': 2}, [('bb', 2)], 2),
+        (b'k k k b b a', ['--sort', 'count', '--percent', '--top', '1'],
+         b'3\t50.00%\tk\n', {'k': 3, 'b': 2, 'a': 1}, [('k', 3)], 6),
+        (b'z z a', ['--sort', 'word', '--format', 'json'],
+         b'[{"word": "a", "count": 1}, {"word": "z", "count": 2}]\n',
+         {'z': 2, 'a': 1}, [('z', 2), ('a', 1)], None),
+        (b'', ['--sort', 'word', '--percent', '--format', 'json'], b'[]\n', {}, [], 0),
+    ]
+    history, sources = [], []
+    original_count, original_top, original_order = cli.count_words, cli.top_words, cli.order_words
+    original_read = cli.FileSource.read_text
+    original_text, original_json = cli.format_text, cli.format_json
+    current: dict[str, Any] = {}
+
+    def read(source):
+        text = original_read(source)
+        sources.append((source, text))
+        assert text.encode('utf-8') == current['data']
+        return text
+
+    def count(tokens, excluded):
+        result = original_count(tokens, excluded)
+        assert dict(result) == current['counts']
+        current['counter'] = result
+        return result
+
+    def top(counts, n):
+        result = original_top(counts, n)
+        assert result == current['selected']
+        current['pairs'] = result
+        return result
+
+    def order(pairs, mode):
+        assert pairs is current['pairs']
+        assert mode == current['mode']
+        current['order_calls'] += 1
+        result = original_order(pairs, mode)
+        assert result is not pairs
+        current['ordered'] = result
+        return result
+
+    def format_output(pairs, **kwargs):
+        assert pairs is current['ordered']
+        assert kwargs == ({'total': current['total']} if current['percent'] else {})
+        return (original_json if current['json'] else original_text)(pairs, **kwargs)
+
+    monkeypatch.setattr(cli.FileSource, 'read_text', read)
+    for name, function in [('count_words', count), ('top_words', top), ('order_words', order),
+                           ('format_text', format_output), ('format_json', format_output)]:
+        monkeypatch.setattr(cli, name, function)
+    sequence = list(reversed(cases)) if reverse else cases
+    for data, args, expected, counts, selected, total in sequence * 2:
+        path.write_bytes(data)
+        current = dict(data=data, counts=counts, selected=selected, total=total,
+                       percent='--percent' in args, json='json' in args,
+                       mode=args[args.index('--sort') + 1] if '--sort' in args else 'count',
+                       order_calls=0)
+        with pytest.raises(SystemExit) as caught:
+            cli.main([str(path), *args])
+        captured = capsysbinary.readouterr()
+        assert (caught.value.code, captured.out, captured.err) == (0, expected, b'')
+        assert current['order_calls'] == 1
+        for old_counter, snapshot, old_pairs, pair_snapshot, old_order, order_snapshot in history:
+            assert old_counter == snapshot and old_pairs == pair_snapshot and old_order == order_snapshot
+            assert current['counter'] is not old_counter
+            assert current['pairs'] is not old_pairs and current['ordered'] is not old_order
+        history.append((current['counter'], current['counter'].copy(), current['pairs'],
+                        current['pairs'].copy(), current['ordered'], current['ordered'].copy()))
+        assert dict(current['counter']) == counts and current['pairs'] == selected
+        assert path.read_bytes() == data and exclusion.read_bytes() == b'Z\n'
+    assert len(sources) == len(sequence) * 2
+    assert len({id(source) for source, text in sources}) == len(sources)
+    for (source, text), case in zip(sources, sequence * 2):
+        assert text.encode('utf-8') == case[0]
+
+
 @pytest.mark.parametrize("output_format,expected", [
     ("text", b"3\ty\n4\tz\n"),
     ("json", b'[{"word": "y", "count": 3}, {"word": "z", "count": 4}]\n'),
