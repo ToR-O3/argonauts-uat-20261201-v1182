@@ -50,6 +50,257 @@ def test_sort_help_tracer(tmp_path, monkeypatch, capsysbinary, columns):
         assert phrase in text
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("case,options,diagnostic,last", [
+    pytest.param("invalid", ["--sort", "invalid"], b"argument --sort: invalid choice", None, id="invalid"),
+    pytest.param("upper", ["--sort", "WORD"], b"argument --sort: invalid choice", None, id="WORD"),
+    pytest.param("title", ["--sort", "Word"], b"argument --sort: invalid choice", None, id="Word"),
+    pytest.param("prefix", ["--sort", "w"], b"argument --sort: invalid choice", None, id="value-w"),
+    pytest.param("empty", ["--sort", ""], b"argument --sort: invalid choice", None, id="empty"),
+    pytest.param("missing", ["--sort"], b"argument --sort: expected one argument", None, id="missing-value"),
+    pytest.param("no-file", ["--sort", "invalid"], b"argument --sort: invalid choice", None, id="nonexistent-input-invalid"),
+    pytest.param("top0", ["--top", "0", "--sort", "invalid"], b"argument --sort: invalid choice", None, id="top0-before-invalid"),
+    pytest.param("top-type", ["--top", "abc", "--sort", "invalid"], b"argument --top: invalid int value", None, id="top-type-first"),
+    pytest.param("format", ["--format", "xml", "--sort", "invalid"], b"argument --format: invalid choice", None, id="format-first"),
+    pytest.param("sort-first", ["--sort", "invalid", "--top", "abc"], b"argument --sort: invalid choice", None, id="sort-before-top-type"),
+    pytest.param("repeat-invalid", ["--sort", "invalid", "--sort", "word"], b"argument --sort: invalid choice", None, id="invalid-not-rescued"),
+    pytest.param("repeat-cw", ["--sort", "count", "--sort", "word"], None, "word", id="count-word"),
+    pytest.param("repeat-wc", ["--sort", "word", "--sort", "count"], None, "count", id="word-count"),
+    pytest.param("repeat-cc", ["--sort", "count", "--sort", "count"], None, "count", id="count-count"),
+    pytest.param("repeat-ww", ["--sort", "word", "--sort", "word"], None, "word", id="word-word"),
+    pytest.param("alias", ["--so", "word"], None, "word", id="option-so"),
+    *[pytest.param("top-limit", ["--top", n, "--sort", mode], b"--top must be >= 1", None,
+                   id=f"top-{n}-{mode}") for n in ("0", "-1") for mode in ("count", "word")],
+    pytest.param("min-count", ["--sort", "word", "--min-count", "0"], b"--min-count must be >= 1", None, id="min-count-lower-bound"),
+    pytest.param("top-min-count", ["--sort", "count", "--min-count", "0", "--top", "0"], b"--top must be >= 1", None, id="top-before-min-count-lower-bound"),
+])
+def test_sort_argument_contract(tmp_path, monkeypatch, capsysbinary, output_format,
+                                case, options, diagnostic, last):
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    path, exclusion = tmp_path / "input.txt", tmp_path / "exclude.txt"
+    if case != "no-file":
+        path.write_bytes(b"z z a")
+    exclusion.write_bytes(b"# no exclusions\n")
+    args = [str(path), "--format", output_format, "--exclude", str(exclusion), *options]
+    result = run_cli_bytes(*args, env=_sort_env())
+    if diagnostic is not None:
+        observed = _min_count_terminal_main(args, {str(path), str(exclusion)}, monkeypatch, capsysbinary)
+        assert observed == (result.returncode, result.stdout, result.stderr)
+        assert observed[:2] == (2, b"")
+        errors = [line for line in result.stderr.splitlines() if line.startswith(b"wordfreq: error:")]
+        assert len(errors) == 1
+        assert errors[0].startswith(b"wordfreq: error: " + diagnostic)
+        assert result.stderr.splitlines()[-1] == errors[0]
+        assert b"usage:" in result.stderr
+        for forbidden in (b"No such file", b"exclusion file:", b"Traceback", b"\x1b"):
+            assert forbidden not in result.stderr
+    else:
+        expected = _sort_two_word_bytes(output_format, last)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b"")
+        complete = run_cli_bytes(path, "--format", output_format, "--sort", last, env=_sort_env())
+        assert (complete.returncode, complete.stdout, complete.stderr) == (0, expected, b"")
+    if case != "no-file":
+        assert path.read_bytes() == b"z z a"
+    assert exclusion.read_bytes() == b"# no exclusions\n"
+
+
+def _sort_two_word_bytes(output_format, mode):
+    # Fixed independent bytes, never product order/formatter as an oracle.
+    if output_format == "text":
+        return b"1\ta\n2\tz\n" if mode == "word" else b"2\tz\n1\ta\n"
+    return (b'[{"word": "a", "count": 1}, {"word": "z", "count": 2}]\n' if mode == "word"
+            else b'[{"word": "z", "count": 2}, {"word": "a", "count": 1}]\n')
+
+
+@pytest.mark.parametrize("mode", [None, "count", "word"], ids=["omitted", "count", "word"])
+def test_sort_parser_contract(tmp_path, monkeypatch, capsysbinary, mode):
+    import argparse
+    from wordfreq import __main__ as cli
+
+    parser = cli.build_parser()
+    action, = [action for action in parser._actions if "--sort" in action.option_strings]
+    assert type(action) is argparse._StoreAction
+    assert action.option_strings == ["--sort"]
+    assert action.choices == ["count", "word"]
+    assert action.default == "count" and action.nargs is None and action.type is None
+    assert parser.allow_abbrev is True
+    assert parser.parse_args(["input.txt"]).sort == "count"
+    path = tmp_path / "input.txt"
+    path.write_bytes(b"z z a")
+    original, calls = parser.parse_args, []
+
+    def parse(args):
+        calls.append(list(args))
+        return original(args)
+
+    args = [str(path)] + ([] if mode is None else ["--sort", mode])
+    monkeypatch.setattr(parser, "parse_args", parse)
+    monkeypatch.setattr(cli, "build_parser", lambda: parser)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert calls == [args]
+    assert (caught.value.code, captured.out, captured.err) == (0, _sort_two_word_bytes("text", mode), b"")
+
+
+@pytest.mark.parametrize("columns", ["40", "120"])
+@pytest.mark.parametrize("options,code,reason", [
+    pytest.param(["--help"], 0, None, id="help-no-filename"),
+    pytest.param(["-h"], 0, None, id="short-help-no-filename"),
+    pytest.param(["--sort", "invalid", "--help"], 2, b"invalid choice", id="invalid-before-help"),
+    pytest.param(["--help", "--sort", "invalid"], 0, None, id="help-before-invalid"),
+    pytest.param(["--sort", "--help"], 2, b"expected one argument", id="help-not-a-value"),
+])
+def test_sort_help_order(tmp_path, monkeypatch, capsysbinary, columns, options, code, reason):
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.setenv("COLUMNS", columns)
+    path, exclusion = tmp_path / "missing.txt", tmp_path / "missing-exclusion.txt"
+    args = [*options, "--exclude", str(exclusion)]
+    result = run_cli_bytes(*args, env=_sort_env())
+    observed = _min_count_terminal_main(args, {str(path), str(exclusion), ""}, monkeypatch, capsysbinary)
+    assert observed == (result.returncode, result.stdout, result.stderr)
+    assert result.returncode == code
+    if code == 0:
+        assert result.stderr == b""
+        text = " ".join(result.stdout.decode().split())
+        for phrase in ("--sort {count,word}", "default: count", "count: descending count then ascending word",
+                       "word: lexicographic order", "after top selection"):
+            assert phrase in text
+    else:
+        assert result.stdout == b""
+        assert b"argument --sort:" in result.stderr and reason in result.stderr
+        assert result.stderr.count(b"wordfreq: error:") == 1
+        for forbidden in (b"No such file", b"exclusion file:", b"Traceback"):
+            assert forbidden not in result.stderr
+    assert b"\x1b" not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+@pytest.mark.parametrize("mode", [None, "count", "word"], ids=["omitted", "count", "word"])
+@pytest.mark.parametrize("failure", ["nonexistent", "invalid-utf8"])
+def test_sort_input_failures(tmp_path, monkeypatch, capsysbinary, output_format, mode, failure):
+    from wordfreq import __main__ as cli
+
+    path = tmp_path / "input.txt"
+    if failure == "invalid-utf8":
+        path.write_bytes(b"z z a\xff")
+    args = [str(path), "--format", output_format] + ([] if mode is None else ["--sort", mode])
+    baseline = run_cli_bytes(path, "--format", output_format, env=_sort_env())
+    result = run_cli_bytes(*args, env=_sort_env())
+    assert (baseline.returncode, baseline.stdout) == (1, b"")
+    assert (result.returncode, result.stdout, result.stderr) == (1, b"", baseline.stderr)
+    assert str(path).encode() in result.stderr
+    assert (b"No such file" if failure == "nonexistent" else b"utf-8") in result.stderr
+    assert b"Traceback" not in result.stderr and len(result.stderr.splitlines()) == 1
+    original, calls = cli.FileSource.read_text, []
+
+    def read(source):
+        try:
+            return original(source)
+        except cli.InputError as error:
+            calls.append((source._path, type(error.__cause__)))
+            raise
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("InputError must stop before every downstream stage")
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(cli.FileSource, "read_text", read)
+        patcher.setattr(cli.ExclusionFileSource, "read_text", forbidden)
+        patcher.setattr(cli, "resolve_version", forbidden)
+        for name in ("iter_tokens", "filter_short_words", "count_words", "filter_counts", "top_words",
+                     "order_words", "format_text", "format_json"):
+            patcher.setattr(cli, name, forbidden)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (1, b"", baseline.stderr)
+    assert calls == [(str(path), FileNotFoundError if failure == "nonexistent" else UnicodeDecodeError)]
+    if failure == "invalid-utf8":
+        assert path.read_bytes() == b"z z a\xff"
+
+
+@pytest.mark.parametrize("mode", ["count", "word"])
+@pytest.mark.parametrize("failure", ["nonexistent", "invalid-utf8"])
+def test_sort_exclusion_failures(tmp_path, monkeypatch, capsysbinary, mode, failure):
+    from wordfreq import __main__ as cli
+
+    path, exclusion = tmp_path / "missing-input.txt", tmp_path / "exclude.txt"
+    if failure == "invalid-utf8":
+        exclusion.write_bytes(b"z\xff")
+    args = [str(path), "--sort", mode, "--exclude", str(exclusion)]
+    baseline = run_cli_bytes(path, "--exclude", exclusion, env=_sort_env())
+    result = run_cli_bytes(*args, env=_sort_env())
+    assert (result.returncode, result.stdout, result.stderr) == (2, b"", baseline.stderr)
+    assert b"wordfreq: exclusion file:" in result.stderr and str(exclusion).encode() in result.stderr
+    assert str(path).encode() not in result.stderr and b"Traceback" not in result.stderr
+    original, calls = cli.ExclusionFileSource.read_text, []
+
+    def read(source):
+        try:
+            return original(source)
+        except cli.InputError as error:
+            calls.append((source._path, type(error.__cause__)))
+            raise
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("exclusion acquisition failure must precede input and pipeline")
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(cli.ExclusionFileSource, "read_text", read)
+        patcher.setattr(cli.FileSource, "read_text", forbidden)
+        patcher.setattr(cli, "resolve_version", forbidden)
+        for name in ("iter_exclusion_words", "iter_tokens", "filter_short_words", "count_words",
+                     "filter_counts", "top_words", "order_words", "format_text", "format_json"):
+            patcher.setattr(cli, name, forbidden)
+        with pytest.raises(SystemExit) as caught:
+            cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (2, b"", baseline.stderr)
+    assert calls == [(str(exclusion), FileNotFoundError if failure == "nonexistent" else UnicodeDecodeError)]
+
+
+@pytest.mark.parametrize("options", [
+    pytest.param(["--sort", "invalid", "--version"], id="sort-invalid-first"),
+    pytest.param(["--version", "--sort", "invalid"], id="version-first"),
+])
+def test_sort_version_precedence(tmp_path, monkeypatch, capsysbinary, options):
+    path, exclusion = tmp_path / "missing.txt", tmp_path / "exclude.txt"
+    args = [str(path), *options, "--exclude", str(exclusion)]
+    baseline = run_cli_bytes("--version", env=_sort_env())
+    result = run_cli_bytes(*args, env=_sort_env())
+    observed = _min_count_terminal_main(args, {str(path), str(exclusion)}, monkeypatch, capsysbinary, version=True)
+    assert (baseline.returncode, baseline.stdout, baseline.stderr) == (0, b"wordfreq 0.1.0\n", b"")
+    assert observed == (result.returncode, result.stdout, result.stderr) == (0, baseline.stdout, b"")
+
+
+def test_sort_version_after_separator_is_filename(tmp_path, monkeypatch, capsysbinary):
+    from wordfreq import __main__ as cli
+
+    path = tmp_path / "--version"
+    path.write_bytes(b"z z a")
+    env = _sort_env()
+    env["PYTHONPATH"] = str(ROOT)
+    args = ["--sort", "word", "--", "--version"]
+    result = run_cli_bytes(*args, cwd=tmp_path, env=env)
+    monkeypatch.chdir(tmp_path)
+
+    def forbidden():
+        raise AssertionError("--version after -- must not resolve version")
+
+    monkeypatch.setattr(cli, "resolve_version", forbidden)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(args)
+    captured = capsysbinary.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (0, b"1\ta\n2\tz\n", b"")
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"1\ta\n2\tz\n", b"")
+    assert path.read_bytes() == b"z z a"
+
+
 def _sort_env():
     env = os.environ.copy()
     env.update(NO_COLOR="1", PYTHONIOENCODING="utf-8")
