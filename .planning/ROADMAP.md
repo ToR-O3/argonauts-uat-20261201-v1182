@@ -15,7 +15,7 @@
 | 6. r-6d12270f wordfreq に、短い単語を集計から外す選択肢を足したい。何文字より短い語を外すのか（決まった値にするか、選択肢で指定させるか）と、数字だけの語（例：2026）を単語として数えるかどうかは、まだ決めていない。 | 3/3 | In Progress | - |
 | 7. r-feca686a wordfreq に --min-count N の選択肢を足す。出現回数が N 回より少ない単語を結果から外す（ちょうど N 回の単語は残す）。既定は 1 で、指定しない時の結果は今と同じ。N が 1 より小さい時は、--top と同じく | 0/3 | Planned (execution gated) | - |
 | 9. r-a42f35be wordfreq に、結果の各単語に割合も出す選択肢を足したい。割合を何に対する割合にするか（数えた全単語の数に対してか、表示した単語の回数の合計に対してか）と、小数点以下を何桁まで出すかは、まだ決めていない。text と json のどち | 3/3 | Complete    | 2026-12-04 |
-| 10. r-45d9515f wordfreq に --sort の選択肢を足す。値は count（既定。今と同じ並び）と word（単語の辞書順）の2つ。--top と一緒に指定された時は、先に今と同じ方法で上位を選んでから、その中を並べ替える。それ以外の値は arg | 3/3 | In Progress | - |
+| 10. r-45d9515f wordfreq に --sort の選択肢を足す。値は count（既定。今と同じ並び）と word（単語の辞書順）の2つ。--top と一緒に指定された時は、先に今と同じ方法で上位を選んでから、その中を並べ替える。それ以外の値は arg | 3/3 | Complete    | 2026-12-04 |
 
 ### Phase 4: r-99801ac1 wordfreq に --version の選択肢を足す。表示は「wordfreq 0.1.0」の1行で、版は pyproject.toml の version と同じにする。--help に説明を足し、試験を足す。ほかの選択肢と一緒に指定
 
@@ -120,7 +120,7 @@ Plans:
 **Goal:** wordfreq に --sort の選択肢を足す。値は count（既定。今と同じ並び）と word（単語の辞書順）の2つ。--top と一緒に指定された時は、先に今と同じ方法で上位を選んでから、その中を並べ替える。それ以外の値は arg
 **Requirements**: REQ-17, REQ-18, REQ-19, REQ-20, REQ-21
 **Depends on:** Phase 9
-**Plans:** 3/3 plans executed
+**Plans:** 3/3 plans complete
 
 Plans:
 **Wave 1**
